@@ -75,6 +75,23 @@ J.videoAttempts = async (w, h, fps, bitrate) => {
   for (const c of VIDEO_CANDS.filter(c => c.mux !== 'avc')) await add(c, 'prefer-software', Math.round(bitrate * 0.7));
   return out;
 };
+// 完成MP4では、端末が対応する解像度・フレームレートに合う AVC レベルも試す。
+J.simpleVideoAttempts = async (w, h, fps, bitrate) => {
+  const attempts = (await J.videoAttempts(w, h, fps, bitrate)).filter(c => c.mux === 'avc');
+  if (typeof VideoEncoder === 'undefined') return attempts;
+  const blocks = Math.ceil(w / 16) * Math.ceil(h / 16);
+  for (const [codec, label, maxFrame, maxSecond] of [
+    ['avc1.42e01f', 'H.264 Baseline', 3600, 108000],
+    ['avc1.4d0028', 'H.264 Main', 8192, 245760],
+    ['avc1.64002a', 'H.264 High', 8704, 522240],
+  ]) {
+    if (blocks > maxFrame || blocks * fps > maxSecond) continue;
+    const candidate = { codec, mux: 'avc', label };
+    const cfg = vcfg(candidate, w, h, fps, Math.round(bitrate * .7));
+    if (await supported(cfg)) attempts.push({ ...candidate, cfg, browserDefaultLatency: true });
+  }
+  return attempts;
+};
 J.pickAudioCodec = async (sr, chn) => {
   if (typeof AudioEncoder === 'undefined') return null;
   for (const c of [{ codec: 'mp4a.40.2', mux: 'aac', sr: 48000 }, { codec: 'opus', mux: 'opus', sr: 48000 }]) {

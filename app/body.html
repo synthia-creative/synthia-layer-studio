@@ -7,7 +7,7 @@
     <div class="tour-nav"><button class="tour-skip ghost small">スキップ</button><span class="tour-sp"></span><button class="tour-prev ghost small">戻る</button><button class="tour-next primary small">次へ</button></div>
   </div>
 </div>
-<div id="app">
+<div id="app" class="synthia-workspace" data-workspace="editor">
   <header class="bar">
     <div class="brand"><span class="mark" aria-hidden="true">S</span><span class="word">SYNTHIA Layer Studio</span><span class="tag">SYNTHIA</span><span class="ver">v@VERSION@</span></div>
     <div class="proj">
@@ -31,8 +31,10 @@
   </header>
 
   <main class="work">
+    <nav id="workspaceNav" class="workspace-nav"></nav>
     <!-- ================= left: lyrics & timing ================= -->
-    <section class="col col-left" aria-label="歌詞とタイミング">
+    <section class="col col-left" id="workspaceLibrary" aria-label="歌詞とタイミング">
+      <div id="workspaceLibraryHeader" class="workspace-heading"></div>
       <div id="tapPanel" class="tapbox" hidden>
           <div class="hint">曲に合わせて、各行が始まる瞬間に <span class="kbd">Space</span> かボタンを押してください。押し間違えたら <span class="kbd">Backspace</span> か「1つ戻る」。途中の行からやり直すときは、行一覧の ◎ を押します。</div>
           <div class="next">次: <b id="tapLine">—</b></div>
@@ -84,7 +86,8 @@
     </section>
 
     <!-- ================= center: stage ================= -->
-    <section class="col col-stage" aria-label="プレビュー">
+    <section class="col col-stage" id="workspacePreview" aria-label="プレビュー">
+      <div id="workspacePreviewHeader" class="workspace-heading"></div>
       <div class="viewport" id="viewport"><canvas id="view" width="1280" height="720"></canvas><div id="viewMsg" class="overlay-msg" hidden></div><div id="keyBadge" class="key-badge" hidden></div><div id="toast" class="toast" role="status" aria-live="polite" hidden></div></div>
       <div class="transport">
         <button id="btnPlay" class="play" aria-label="再生">▶</button>
@@ -99,17 +102,25 @@
         <button id="btnShuffle" class="accent" title="設定はそのままで構成だけ再抽選（ロックした行は維持）">シャッフル</button>
         <button id="btnOmakase" class="primary" title="スタイル・雰囲気・演出・配色をまるごとランダムに（キー R）">おまかせ</button>
       </div>
-      <div id="cueRollBar" class="cue-roll-bar"><span id="cueRollTarget"></span><div id="cueRollButtons"></div></div>
+      <details id="workspaceCueEffects" class="workspace-cue-effects" open>
+        <summary id="workspaceCueEffectsSummary"></summary>
+        <div id="cueRollBar" class="cue-roll-bar"><span id="cueRollTarget"></span><div id="cueRollButtons"></div></div>
+      </details>
       <div class="tl-bar">
         <span class="tl-hint muted">行の区切り（上の目盛り）はドラッグで動かせます。<span class="kbd">Shift</span> で拍に吸着しない</span>
         <span class="tl-btns">
           <button id="btnUndoEdit" class="ghost small" title="字幕編集・演出変更を操作順に元に戻す（Ctrl+Z）" disabled>元に戻す</button>
+          <button id="workspaceRedo" class="ghost small" type="button" disabled></button>
           <button id="tlOut" class="ghost small icon-txt" title="縮小" aria-label="タイムラインを縮小">−</button>
           <button id="tlIn" class="ghost small icon-txt" title="拡大（タイムライン上でホイールでも）" aria-label="タイムラインを拡大">＋</button>
           <button id="tlFit" class="ghost small" title="全体を表示">全体</button>
         </span>
       </div>
-      <canvas id="timeline" aria-label="タイムライン（クリックで移動・行の区切りはドラッグで調整）"></canvas>
+      <div class="workspace-timeline-scroll" id="workspaceTimelineScroll">
+        <canvas id="timeline" aria-label="タイムライン（クリックで移動・行の区切りはドラッグで調整）"></canvas>
+      </div>
+      <p id="workspaceTimelineHint" class="workspace-timeline-hint"></p>
+      <p id="workspaceCuePlayback" class="workspace-cue-playback"></p>
       <div class="cutinfo" id="cutInfo"></div>
       <div id="cutPick" class="cut-pick pro-only" hidden>
         <div class="cut-pick-h">
@@ -123,7 +134,14 @@
     </section>
 
     <!-- ================= right: look & output ================= -->
-    <section class="col col-right" aria-label="スタイルと書き出し">
+    <section class="col col-right" id="workspaceProperties" aria-label="スタイルと書き出し">
+      <div id="workspacePropertiesHeader" class="workspace-heading"></div>
+      <div id="workspaceProjects" class="workspace-projects" hidden></div>
+      <div id="workspaceStyles" class="workspace-styles" hidden></div>
+      <div id="workspaceExport" class="workspace-export" hidden></div>
+      <div id="workspaceCueEditor" class="workspace-cue-editor">
+        <p id="workspaceCueEditing"></p>
+      </div>
       <div id="easyPanel" class="easy" hidden>
         <div class="easy-hero">
           <button id="btnOmakaseBig" class="omakase">おまかせで作る</button>

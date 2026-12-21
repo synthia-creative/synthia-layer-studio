@@ -182,8 +182,10 @@ J.exportSimpleVideo = async ({ plan, project, background = null, spectrum = null
       throw new Error(tr('この環境ではAAC音声を出力できません。「音源を含めない」を選ぶか対応環境で出力してください。', 'AAC audio encoding is unavailable. Select “Exclude audio” or use a supported environment.'));
   }
   abort(signal);
-  const attempts = (await J.videoAttempts(w, h, fps, J.videoBitrate(w, h, fps, project.quality || 'high'))).filter(c => c.mux === 'avc');
-  if (!attempts.length) throw new Error(tr('H.264 MP4出力に対応していません。', 'H.264 MP4 encoding is unavailable.'));
+  const attempts = await J.simpleVideoAttempts(w, h, fps, J.videoBitrate(w, h, fps, project.quality || 'high'));
+  if (!attempts.length) throw new Error(tr(
+    `このブラウザでは ${w}×${h}・${fps}fps のH.264出力を利用できません。解像度またはfpsを下げてください。`,
+    `H.264 encoding is unavailable at ${w}×${h} / ${fps} fps in this browser. Try a lower resolution or frame rate.`));
   const errors = [];
   for (const codec of attempts) {
     let reader = null, backgroundReader = null, studioAssets = null, encoder = null, error = null, count = 0, audioPhase = false;
@@ -195,7 +197,7 @@ J.exportSimpleVideo = async ({ plan, project, background = null, spectrum = null
       const target = new Mp4Muxer.ArrayBufferTarget(), mux = new Mp4Muxer.Muxer({ target, video: { codec: 'avc', width: w, height: h, frameRate: fps },
         ...(audioConfig ? { audio: { codec: 'aac', sampleRate: audioConfig.sampleRate, numberOfChannels: audioConfig.numberOfChannels } } : {}), fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
       encoder = new VideoEncoder({ output(chunk, meta) { try { mux.addVideoChunk(chunk, meta); count++; } catch (e) { error = e; } }, error(e) { error = e; } });
-      encoder.configure({ ...codec.cfg, latencyMode: 'quality' });
+      encoder.configure(codec.browserDefaultLatency ? codec.cfg : { ...codec.cfg, latencyMode: 'quality' });
       const mode = J.normalizeLayerMode(project.layerMode);
       const render = new J.LayerRenderer(w, h, mode, project.layerBackgroundOpacity, project.hideDecorativeText), canvas = J.layerCanvas(w, h), base = J.layerCanvas(w, h);
       const ctx = canvas.getContext('2d'), bx = base.getContext('2d');

@@ -69,7 +69,16 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 function button(id, text, fn) { const b = el('button', text); b.type = 'button'; b.id = id; b.addEventListener('click', fn); return b; }
 function fileInput(id, text, accept, fn) {
   const label = el('label', text, 'file'), input = el('input'); input.type = 'file'; input.id = id; input.accept = accept;
-  input.addEventListener('change', async () => { const f = input.files?.[0]; if (!f) return; const epoch = J.projectSessionEpoch; try { await fn(f, Array.from(input.files)); } catch (e) { if (epoch === J.projectSessionEpoch) status(e.message, true); } finally { input.value = ''; } });
+  let request = 0;
+  input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    const id = ++request, ticket = J.uiApi.captureAsyncProject();
+    const current = () => id === request && J.uiApi.canApplyAsyncProject(ticket);
+    try { await fn(f, Array.from(input.files), current); }
+    catch (e) { if (id === request && J.uiApi.canApplyAsyncProject(ticket)) status(e.message, true); }
+    finally { if (id === request) input.value = ''; }
+  });
   label.append(input); return label;
 }
 const cueDrafts = new Map();
@@ -81,10 +90,13 @@ function status(text, error = false) {
 function syncCueErrors() {
   const error = [...cueDrafts.values()].find(d => d.error)?.error;
   J.layerCueEditsInvalid = !!error;
+  J.refreshWorkspaceSave?.();
   if (error) status(error, true); else if (showingCueError) status('');
   showingCueError = !!error;
   for (const id of ['layerExport', 'layerExportFront']) if ($(id)) $(id).disabled = session.busy || !!error || !!J.nativeSpectrumBlocked?.();
-  document.querySelectorAll('.cue-actions button[id^="cue-add-"]').forEach(b => { b.disabled = session.busy || !!error; });
+  document.querySelectorAll('.cue-actions button[id^="cue-add-"]').forEach(b => {
+    b.disabled = session.busy || !!error || b.dataset.duplicateCue === 'true';
+  });
   if ($('layerAddCue')) {
     const atZero = J.ui.project.subtitleCues?.some(c => c.start === 0);
     $('layerAddCue').disabled = session.busy || !!error || !!atZero;
@@ -96,6 +108,7 @@ function syncCueErrors() {
 }
 function changed() { const a = J.uiApi; a.pause(); a.syncUI(); a.replan(); a.flushSave(); }
 async function loadMedia(key, file, videoOnly) {
+  const ticket = J.uiApi.captureAsyncProject();
   const n = session.generation[key] = (session.generation[key] || 0) + 1;
   if (key === 'background') J.videoAnalysisMediaChanged?.(true);
   status(tr('読み込み中…', 'Loading…'));
@@ -104,7 +117,7 @@ async function loadMedia(key, file, videoOnly) {
     try { m.videoDuration = await J.probeBackgroundVideo(m); }
     catch (e) { m.simpleError = tr('背景動画を簡易出力できません: ', 'Cannot export this video background: ') + e.message; }
   }
-  if (session.generation[key] !== n) { m.dispose(); return; }
+  if (session.generation[key] !== n || !J.uiApi.canApplyAsyncProject(ticket)) { m.dispose(); return; }
   if ((key === 'matte' || key === 'front' && !session.front) && session[key === 'front' ? 'matte' : 'front']) {
     try { J.validateSpectrum(key === 'front' ? m : session.front, key === 'matte' ? m : session.matte, J.ui.project.fps); }
     catch (e) { m.dispose(); throw e; }
@@ -121,12 +134,13 @@ async function loadMedia(key, file, videoOnly) {
 }
 
 async function loadSpectrumPair(frontFile, matteFile) {
+  const ticket = J.uiApi.captureAsyncProject();
   const ftoken = session.generation.front = (session.generation.front || 0) + 1;
   const mtoken = session.generation.matte = (session.generation.matte || 0) + 1;
   status(tr('スペアナのペアを読み込み中…', 'Loading spectrum pair…'));
   const loaded = await Promise.allSettled([J.loadLayerMedia(frontFile, true), J.loadLayerMedia(matteFile, true)]);
   const dispose = () => loaded.forEach(r => { if (r.status === 'fulfilled') r.value.dispose(); });
-  if (ftoken !== session.generation.front || mtoken !== session.generation.matte) { dispose(); return; }
+  if (ftoken !== session.generation.front || mtoken !== session.generation.matte || !J.uiApi.canApplyAsyncProject(ticket)) { dispose(); return; }
   const failed = loaded.find(r => r.status === 'rejected');
   if (failed) { dispose(); throw failed.reason; }
   const [front, matte] = loaded.map(r => r.value);
@@ -214,9 +228,9 @@ function offerDownloads(files, title, project) {
   clearDownloads();
   const prefix = (title || 'project').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
   const links = files.map(file => {
-    const a = el('a', file.name === 'simple_video.mp4' ? tr('簡易動画MP4を保存', 'Save simple video MP4') : file.name.includes('_matte_dark') ? tr('マットMP4を保存', 'Save matte MP4') : tr('フロントMP4を保存', 'Save front MP4'));
+    const a = el('a', file.filename ? tr('透過PNG ZIPを保存', 'Save transparent PNG ZIP') : file.name === 'simple_video.mp4' ? tr('完成MP4を保存', 'Save completed MP4') : file.name.includes('_matte_dark') ? tr('マットMP4を保存', 'Save matte MP4') : tr('フロントMP4を保存', 'Save front MP4'));
     a.href = URL.createObjectURL(file.blob); downloadUrls.push(a.href);
-    a.download = J.studioOn(project, 'export') && project.studio.output.filename ? J.studioOutputName(project) + (file.name === 'simple_video.mp4' ? '.mp4' : '_' + file.name) : prefix + '_' + file.name; a.title = a.download;
+    a.download = file.filename || (J.studioOn(project, 'export') && project.studio.output.filename ? J.studioOutputName(project) + (file.name === 'simple_video.mp4' ? '.mp4' : '_' + file.name) : prefix + '_' + file.name); a.title = a.download;
     $('layerDownloads').append(a);
     return a;
   });
@@ -227,16 +241,14 @@ window.addEventListener('pagehide', e => { if (!e.persisted) clearDownloads(); }
 async function exportPair() {
   return exportVideo(false);
 }
-async function exportVideo(simple, frontOnly = false) {
-  if (J.ui.exporting) return;
+async function runExport(prepare, render, readyMessage) {
+  if (J.ui.exporting || session.busy) return;
   // Commit the focused editor before capturing the plan; never export stale valid data.
   document.activeElement?.blur();
   syncCueErrors();
   if (J.layerCueEditsInvalid) return;
-  if (simple && $('simpleExport').disabled) return;
-  let spectrum = null;
   try {
-    spectrum = J.getSpectrumForExport();
+    if (!prepare()) return;
     J.videoAnalysisBeforeExport?.();
     J.uiApi.pause();
     const ac = new AbortController(); J.ui.exporting = ac; session.busy = true;
@@ -245,27 +257,44 @@ async function exportVideo(simple, frontOnly = false) {
     const controls = [...document.querySelectorAll('#app button, #app input, #app select, #app textarea')];
     const disabled = controls.map(e => e.disabled);
     controls.forEach(e => { e.disabled = true; }); $('layerCancel').disabled = false;
-    $('layerCancel').hidden = false; $('layerProgress').hidden = false;
+    $('layerCancel').hidden = false; $('layerProgress').hidden = false; $('layerProgress').value = 0;
     clearDownloads();
     status(tr('フォントを準備中…', 'Preparing fonts…'));
     try {
       const project = structuredClone(J.ui.project), plan = J.ui.plan, range = J.uiApi.exportRange();
-      await J.saveStudioSnapshot?.(project);
-      await J.ensureFonts(project.lyrics, J.fontsOfPlan(plan));
-      const missing = J.missingUserFonts(J.fontsOfPlan(plan));
-      if (missing.length) throw new Error(tr('旧フォントファイルの指定を、PCにインストール済みの書体または標準書体に変更してください: ', 'Replace legacy file-font selections with installed PC fonts or built-in fonts: ') + missing.join(', '));
-      const args = { plan, project, spectrum, range, signal: ac.signal,
-        onProgress(p, m) { $('layerProgress').value = p; status((simple ? tr('簡易動画を生成中 ', 'Encoding simple video ') : frontOnly ? tr('フロント動画を生成中 ', 'Encoding front video ') : tr('ペア動画を生成中 ', 'Encoding pair ')) + m); } };
-      const pair = simple ? await J.exportSimpleVideo({ ...args, background: session.background, audio: J.ui.audio }) : frontOnly ? await J.exportLayerFront(args) : await J.exportLayerPair(args);
+      await J.saveStudioSnapshot?.();
+      const files = await render({ plan, project, range, signal: ac.signal,
+        onProgress(p, m) { $('layerProgress').value = p; status(m); } });
       if (ac.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      offerDownloads(pair.files, project.title, project);
-      status(simple ? tr('簡易動画MP4を生成しました。保存されない場合はリンクから保存してください。', 'Simple video MP4 is ready. Use the save link if needed.') : frontOnly ? tr('フロントMP4を生成しました。保存されない場合はリンクから保存してください。', 'Front MP4 is ready. Use the save link if needed.') : tr('2本のMP4を生成し、ダウンロードを開始しました。保存されない場合は下のリンクから個別に保存してください。', 'Two MP4s are ready and downloads have started. If either is missing, save it using the links below.'));
+      offerDownloads(files, project.title, project);
+      status(readyMessage);
     } finally {
       controls.forEach((e, i) => { e.disabled = disabled[i]; });
-      J.ui.exporting = null; session.busy = false; $('layerCancel').hidden = true; dirty(); J.syncLayerUI();
+      J.ui.exporting = null; session.busy = false; $('layerCancel').hidden = true; $('layerProgress').hidden = true; dirty(); J.syncLayerUI();
     }
   } catch (e) { status(e.name === 'AbortError' ? tr('出力を中止しました。', 'Export cancelled.') : e.message, e.name !== 'AbortError'); }
 }
+function exportVideo(simple, frontOnly = false) {
+  let spectrum;
+  return runExport(() => {
+    if (simple && $('simpleExport').disabled) return false;
+    spectrum = J.getSpectrumForExport();
+    return true;
+  }, async ({ onProgress, ...args }) => {
+    const fonts = J.fontsOfPlan(args.plan);
+    await J.ensureFonts(args.project.lyrics, fonts);
+    const missing = J.missingUserFonts(fonts);
+    if (missing.length) throw new Error(tr('旧フォントファイルの指定を、PCにインストール済みの書体または標準書体に変更してください: ', 'Replace legacy file-font selections with installed PC fonts or built-in fonts: ') + missing.join(', '));
+    const label = simple ? tr('完成MP4を生成中', 'Encoding completed MP4') : frontOnly ? tr('フロントMP4を生成中', 'Encoding front MP4') : tr('ペア動画を生成中', 'Encoding pair');
+    const options = { ...args, spectrum, onProgress: (p, m) => onProgress(p, label + ' ' + m) };
+    const result = simple ? await J.exportSimpleVideo({ ...options, background: session.background, audio: J.ui.audio }) : frontOnly ? await J.exportLayerFront(options) : await J.exportLayerPair(options);
+    return result.files;
+  }, tr('MP4を生成しました。保存先に見当たらない場合は、下の保存リンクをタップしてください。', 'MP4 is ready. If it did not download, tap a save link below.'));
+}
+J.exportLayerPNG = () => runExport(() => true, async ({ onProgress, ...args }) => {
+  const blob = await J.exportStudioPNG({ ...args, onProgress: (p, m) => onProgress(p, tr('透過PNGを生成中 ', 'Rendering transparent PNG ') + m) });
+  return [{ filename: J.studioOutputName(args.project) + '_lyrics_png.zip', blob }];
+}, tr('透過PNG ZIPを生成しました。保存先に見当たらない場合は、下の保存リンクをタップしてください。', 'Transparent PNG ZIP is ready. If it did not download, tap the save link below.'));
 let simpleProject = null, simpleInvalidDraft = false, simpleMaterials = null;
 function syncSimpleExportUI() {
   if (!$('simpleExport') || session.busy) return;
@@ -330,6 +359,7 @@ function simpleExportControls(panel) {
 }
 function cueTable() {
   const root = $('layerCues'), cues = J.ui.project.subtitleCues;
+  cueRowUpdates = [];
   root.replaceChildren(); root.hidden = !Array.isArray(cues);
   if (!cues) return;
   const title = el('summary', tr('SRTの本文・開始・終了を編集', 'Edit SRT text, start and end'));
@@ -363,8 +393,23 @@ function cueTable() {
   }
   root.append(toolbar, el('p', tr('テキストを空欄にすると描画しません。追加では3秒の字幕を追加し、他の字幕の時刻は動かしません。重なる場合は時刻を調整してください。',
     'Empty text draws nothing. Adding inserts a 3-second cue without moving other cues. Adjust times if they overlap.'), 'note'));
-  cues.forEach((cue, i) => {
+  const idCounts = new Map();
+  for (const cue of cues) idCounts.set(cue.id, (idCounts.get(cue.id) || 0) + 1);
+  cues.forEach((initialCue, i) => {
+    let cue = initialCue;
     const row = el('div', null, 'layer-cue'), label = el('strong', String(i + 1));
+    row.dataset.workspaceCue = cue.id;
+    const duplicate = idCounts.get(cue.id) > 1;
+    const currentIndex = () => {
+      const all = J.ui.project.subtitleCues;
+      if (duplicate || !Array.isArray(all)) return -1;
+      return all.indexOf(cue);
+    };
+    row.addEventListener('focusin', () => {
+      const view = J.uiApi.cueSelectionSnapshot();
+      if (view && currentIndex() >= 0) J.uiApi.selectEditCue(view.sessionToken, view.planRevision, cue.id);
+      J.refreshWorkspaceCues?.();
+    });
     row.classList.toggle('is-filler', !!cue.filler);
     if (cue.filler) row.append(el('span', tr('フィラー', 'Filler'), 'filler-badge'));
     const start = el('input'), end = el('input'), text = el('textarea');
@@ -376,6 +421,21 @@ function cueTable() {
     end.setAttribute('aria-label', tr('字幕', 'Cue ') + (i + 1) + tr(' 終了秒', ' end seconds'));
     text.setAttribute('aria-label', tr('字幕', 'Cue ') + (i + 1) + tr(' 本文', ' text'));
     const feedback = el('span', null, 'cue-error'); feedback.id = 'cue-error-' + i; feedback.setAttribute('role', 'status');
+    cueRowUpdates.push(next => {
+      cue = next;
+      if (cueDrafts.has(cue.id)) return;
+      start.value = cue.start;
+      end.value = cue.end;
+      if (text.value !== cue.text) text.value = cue.text;
+      text.rows = Math.min(4, cue.text.split('\n').length + 1);
+    });
+    if (duplicate) {
+      feedback.textContent = tr('字幕IDが重複しているため、この行は編集できません。', 'This row cannot be edited because its subtitle ID is duplicated.');
+      for (const control of [start, end, text]) {
+        control.readOnly = true;
+        control.setAttribute('aria-describedby', feedback.id);
+      }
+    }
     const readDraft = event => {
       const d = { base: JSON.stringify(cue), start: start.value, end: end.value, text: text.value, error: '' };
       try {
@@ -390,34 +450,56 @@ function cueTable() {
       syncCueErrors(); return d;
     };
     const save = event => {
+      const index = currentIndex();
+      if (index < 0 || !J.uiApi.cueSelectionSnapshot()) return;
       const d = readDraft(event); if (d.error) return;
-      const index = J.ui.project.subtitleCues.findIndex(c => c.id === cue.id);
-      if (JSON.stringify(d.next) !== JSON.stringify({ start: cue.start, end: cue.end, text: cue.text })) {
+      const modified = d.next.start !== cue.start || d.next.end !== cue.end || d.next.text !== cue.text;
+      if (modified) {
         J.uiApi.pushEdit(); J.editLayerCue(J.ui.project, index, d.next);
       }
-      cueDrafts.delete(cue.id); syncCueErrors(); changed();
+      cueDrafts.delete(cue.id); syncCueErrors();
+      if (modified) {
+        const next = J.ui.project.subtitleCues;
+        // 同じ並びを保つ単独編集では、入力欄やTabの移動先を作り直さない。
+        keepCueRows = next.length === cueRows.length && next.every((item, i) => item.id === cueRows[i].id);
+        try { changed(); } finally { keepCueRows = false; }
+      }
     };
-    [start, end, text].forEach(e => { e.addEventListener('input', readDraft); e.addEventListener('change', save); });
+    [start, end, text].forEach(e => {
+      e.addEventListener('input', event => { if (currentIndex() >= 0) readDraft(event); });
+      e.addEventListener('change', save);
+    });
     if (draft) { feedback.textContent = draft.error; for (const input of [start, end]) input.setAttribute('aria-invalid', String(!!draft.error)); }
     const actions = el('div', null, 'cue-actions');
-    const insert = button('cue-add-' + i, tr('この後に追加', 'Add after'), () => addCue(J.ui.project.subtitleCues.findIndex(c => c.id === cue.id)));
+    const insert = button('cue-add-' + i, tr('この後に追加', 'Add after'), () => {
+      const index = currentIndex(); if (index >= 0) addCue(index);
+    });
     const remove = button('cue-delete-' + i, tr('削除', 'Delete'), () => {
-      const index = J.ui.project.subtitleCues.findIndex(c => c.id === cue.id);
+      const index = currentIndex(); if (index < 0) return;
       J.uiApi.pushEdit(); J.deleteLayerCue(J.ui.project, index); cueDrafts.delete(cue.id); syncCueErrors(); changed();
       J.uiApi.toast(tr('字幕を削除しました（Ctrl+Zで戻せます）。', 'Subtitle deleted (Ctrl+Z to undo).'));
     });
+    if (duplicate) {
+      insert.dataset.duplicateCue = 'true';
+      insert.disabled = remove.disabled = true;
+    }
     insert.setAttribute('aria-label', tr('字幕' + (i + 1) + 'の後に追加', 'Add after cue ' + (i + 1)));
     remove.setAttribute('aria-label', tr('字幕' + (i + 1) + 'を削除', 'Delete cue ' + (i + 1)));
     actions.append(insert, remove);
     row.append(label, start, el('span', '→'), end, text, feedback, actions); root.append(row);
   });
 }
+J.workspaceCueDraftState = () => J.layerCueEditsInvalid ? 'invalid' : cueDrafts.size ? 'pending' : null;
 J.editLayerCueText = index => {
+  J.openWorkspace?.('editor');
   const root = $('layerCues'); root.open = true;
   const text = root.querySelectorAll('textarea')[index];
   text?.scrollIntoView({ block: 'center' }); text?.focus();
 };
 let cueSignature = '';
+let cueRows = [];
+let cueRowUpdates = [];
+let keepCueRows = false;
 function mountPartEditor() {
   const input = $('lyrics'), originalLabel = input.getAttribute('aria-label');
   const controls = el('div', null, 'cue-toolbar'); controls.id = 'partControls';
@@ -502,7 +584,16 @@ J.syncLayerUI = () => {
   J.syncPartEditor?.();
   $('layerSrtInfo').textContent = srt ? cues.length + tr('件の字幕（本文・時刻を編集できます）', ' cues (text and timing are editable)') : tr('SRTを読み込むか、字幕を入力してください。', 'Import SRT or type subtitles.');
   const signature = JSON.stringify(cues);
-  if (signature !== cueSignature) { cueSignature = signature; cueTable(); syncCueErrors(); }
+  if (signature !== cueSignature || cues?.some((cue, index) => cue !== cueRows[index])) {
+    cueSignature = signature;
+    cueRows = cues ? cues.slice() : [];
+    if (keepCueRows && cues.length === cueRowUpdates.length) {
+      cues.forEach((cue, i) => cueRowUpdates[i](cue));
+    } else {
+      cueTable();
+    }
+    syncCueErrors();
+  }
   J.ui.project.spectrumLayout = J.normalizeSpectrumLayout(J.ui.project.spectrumLayout);
   for (const [key, value] of Object.entries(J.ui.project.spectrumLayout)) {
     const input = $('spectrum-' + key); if (input) input.value = value;
@@ -529,9 +620,9 @@ function boot() {
   mountPartEditor();
   const panel = el('section', null, 'layer-panel'); panel.id = 'layerPanel';
   const inputs = el('div', null, 'layer-controls');
-  inputs.append(fileInput('layerSrt', tr('SRTを読み込む', 'Import SRT'), '.srt', async file => {
-    const epoch = J.projectSessionEpoch, bytes = await file.arrayBuffer();
-    if (epoch !== J.projectSessionEpoch) return;
+  inputs.append(fileInput('layerSrt', tr('SRTを読み込む', 'Import SRT'), '.srt', async (file, files, current) => {
+    const bytes = await file.arrayBuffer();
+    if (!current()) return;
     const cues = J.parseSRT(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     cueDrafts.clear(); syncCueErrors();
     J.uiApi.pushEdit(); Object.assign(J.ui.project, { subtitleCues: cues, lyrics: cues.map(c => c.text).join('\n\n'), overrides: {}, localLooks: null, exportRange: null });
@@ -540,8 +631,9 @@ function boot() {
     status(tr('SRTを読み込みました。終了時刻・改行・空白区間を保持します。', 'SRT imported. End times, line breaks and gaps are preserved.'));
   }));
   const info = el('p', '', 'note'); info.id = 'layerSrtInfo';
-  const cues = el('details'); cues.id = 'layerCues';
-  panel.append(inputs, info, cues);
+  const cues = el('details'); cues.id = 'layerCues'; cues.open = true;
+  panel.append(inputs, info);
+  $('workspaceCueEditor').append(cues);
   J.mountFillerUI(inputs);
   const spectrumHeading = el('h3', tr('スペアナ（字幕が手前・0秒で同期）', 'Spectrum (subtitles in front, aligned at 0s)'));
   const mergeHelp = el('p', tr('スペアナ等の動画をアルファ合成できます。マット動画は任意で、未指定ならRGB 000000を透明化します。マットを指定する場合はフロントとサイズ・長さを揃えてください。', 'Composite spectrum or other videos using alpha. The matte is optional; without it, RGB 000000 is transparent. If supplied, match the front size and duration.'), 'note');
@@ -605,7 +697,10 @@ function boot() {
   const cancel = button('layerCancel', tr('出力を中止', 'Cancel export'), () => J.ui.exporting?.abort()); cancel.hidden = true;
   const output = el('p', tr('フロントとマットを、2本のMP4として直接保存します。', 'Downloads front and matte directly as two MP4 files.'), 'note'); output.id = 'layerStatus'; output.setAttribute('role', 'status');
   const downloads = el('div'); downloads.id = 'layerDownloads';
-  panel.append(progress, cancel, output, downloads);
+  const outputHome = el('div'); outputHome.id = 'layerOutputHome';
+  const feedback = el('div'); feedback.id = 'layerOutputFeedback';
+  feedback.append(progress, cancel, output, downloads); outputHome.append(feedback);
+  panel.append(outputHome);
   simpleExportControls(panel);
   const left = document.querySelector('.col-left');
   left.prepend(panel);

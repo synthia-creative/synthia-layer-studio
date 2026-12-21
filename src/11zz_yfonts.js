@@ -48,7 +48,8 @@
     J.importStudioFont = async (file, project) => {
         if (!/\.(ttf|otf|woff2?)$/i.test(file.name) || file.size > 8 * 1024 * 1024)
             throw new Error(J.layerText('TTF/OTF/WOFF/WOFF2（8MB以下）を選択してください。', 'Choose TTF/OTF/WOFF/WOFF2 (up to 8 MB).'));
-        const epoch = J.projectSessionEpoch, bytes = new Uint8Array(await file.arrayBuffer());
+        const ticket = J.uiApi.captureAsyncProject(), bytes = new Uint8Array(await file.arrayBuffer());
+        if (!J.uiApi.canApplyAsyncProject(ticket)) return null;
         let binary = '';
         for (let i = 0; i < bytes.length; i += 8192)
             binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -59,7 +60,7 @@
         if (J.normalizeStudioFonts([...project.studio.fontFiles, f]).length !== project.studio.fontFiles.length + 1)
             throw new Error('Font data limit reached');
         await J.restoreStudioFonts([f]);
-        if (epoch !== J.projectSessionEpoch || project !== J.ui.project || J.ui.exporting || J.layerSession.busy)
+        if (!J.uiApi.canApplyAsyncProject(ticket) || project !== J.ui.project || J.ui.exporting || J.layerSession.busy)
             return null;
         J.uiApi.pushEdit();
         project.studio.fontFiles.push(f);

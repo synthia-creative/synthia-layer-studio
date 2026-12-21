@@ -16,7 +16,15 @@ function boot() {
   const display = checkbox('vaDisplay', '解析結果の表示 ON / OFF', 'Show analysis results', false, on => controller.setDisplay(on));
   switchRow.append(enabled.label, display.label);
   const states = { idle: ['待機中', 'Idle'], running: ['解析中', 'Analyzing'], complete: ['解析完了', 'Complete'], cancelled: ['中止', 'Cancelled'], failed: ['失敗', 'Failed'], saved: ['保存済み結果', 'Saved results'] };
-  const controller = state.controller = new V.Controller(V.run, () => sync(), result => { data().result = result; state.valid = V.sameSource(result.source, state.source); state.notice = ''; clearCandidates(); J.uiApi.flushSave(); });
+  const runAnalysis = async (media, options, signal, progress) => {
+    const ticket = J.uiApi.captureAsyncProject();
+    const result = await V.run(media, options, signal, value => {
+      if (J.uiApi.canApplyAsyncProject(ticket)) progress(value);
+    });
+    if (!J.uiApi.canApplyAsyncProject(ticket)) throw new DOMException('Stale analysis result', 'AbortError');
+    return result;
+  };
+  const controller = state.controller = new V.Controller(runAnalysis, () => sync(), result => { data().result = result; state.valid = V.sameSource(result.source, state.source); state.notice = ''; clearCandidates(); J.uiApi.flushSave(); });
   function clearCandidates() { state.candidates = []; state.selectedCandidate = -1; state.measured = null; state.candidatePlan = null; state.batch = []; state.batchPlan = null; batchResults?.replaceChildren(); state.measureAbort?.abort(); candidates.replaceChildren(); dirty(); }
   function act(id, ja, en, fn) {
     const b = el('button', tr(ja, en), id); b.type = 'button';
@@ -47,14 +55,18 @@ function boot() {
     const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = controller.result.source.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_') + '.analysis.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000); state.notice = tr('解析JSONを保存しました。', 'Analysis JSON saved.');
   });
   const fileLabel = el('label', tr('解析結果を読み込む ', 'Load analysis JSON ')), file = el('input', null, 'vaLoad'); file.type = 'file'; file.accept = '.json,application/json'; fileLabel.append(file);
+  let importRequest = 0;
   file.addEventListener('change', async () => {
-    const f = file.files[0], project = J.ui.project; if (!f) return;
-    try { if (f.size > V.maxBytes) throw new Error('Analysis JSON exceeds 16 MiB'); const parsed = JSON.parse(await f.text()), result = V.validateResult(parsed); if (project !== J.ui.project) return;
+    const f = file.files[0]; if (!f) return;
+    const request = ++importRequest, ticket = J.uiApi.captureAsyncProject();
+    const current = () => request === importRequest && J.uiApi.canApplyAsyncProject(ticket);
+    try { if (f.size > V.maxBytes) throw new Error('Analysis JSON exceeds 16 MiB'); const parsed = JSON.parse(await f.text()), result = V.validateResult(parsed); if (!current()) return;
       controller.cancel(); data().result = result;
       // Import never overwrites existing manual edits or applied lyric positions.
       const ids = new Set(data().regions.map(r => r.id)); data().regions.push(...V.regions(parsed.manualRegions).filter(r => r.sourceHash === result.source.hash && !ids.has(r.id))); data().regions = V.regions(data().regions);
       controller.load(result); state.valid = V.sameSource(result.source, state.source); clearCandidates(); J.uiApi.flushSave(); state.notice = tr('保存済み結果を読み込みました。両スイッチはOFFです。', 'Results loaded. Both switches are OFF.');
-    } catch (e) { state.notice = tr('解析JSONを読み込めません: ', 'Cannot load analysis JSON: ') + e.message; } finally { file.value = ''; sync(); }
+    } catch (e) { if (current()) state.notice = tr('解析JSONを読み込めません: ', 'Cannot load analysis JSON: ') + e.message; }
+    finally { if (request === importRequest) file.value = ''; if (current()) sync(); }
   });
   const deleteButton = act('vaDelete', '解析結果の削除', 'Delete analysis results', () => { if (!controller.result) return; if (!confirm(tr('解析結果だけを削除します。手動保護領域と適用済み字幕位置は保持します。', 'Delete analysis results? Manual regions and applied lyric positions are retained.'))) return; controller.cancel(); data().result = null; controller.result = null; controller.state = 'idle'; state.valid = false; clearCandidates(); J.uiApi.flushSave(); });
   const storage = el('div'); storage.className = 'va-actions'; storage.append(saveButton, fileLabel, deleteButton);
@@ -69,12 +81,13 @@ function boot() {
   const compute = act('vaComputeSafe', '配置候補を計算', 'Evaluate placement candidates', async () => {
     if (!state.valid || !controller.result) throw new Error(tr('素材と一致する解析結果が必要です。', 'Matching analysis results are required.'));
     const line = J.ui.plan.lines.find(l => String(l.index) === lineSelect.value); if (!line || !(line.end > line.start)) throw new Error(tr('字幕を選択してください。', 'Select a subtitle.'));
-    clearCandidates(); const plan = J.ui.plan, project = J.ui.project, ac = state.measureAbort = new AbortController();
-    const measurement = await V.measureLine(plan, line, ac.signal, p => { candidateInfo.textContent = tr('字幕の描画範囲を測定中 ', 'Measuring lyric bounds ') + Math.round(p * 100) + '%'; });
-    if (plan !== J.ui.plan || project !== J.ui.project || ac.signal.aborted || !state.valid) return;
+    clearCandidates(); const plan = J.ui.plan, ticket = J.uiApi.captureAsyncProject(), ac = state.measureAbort = new AbortController();
+    const current = () => plan === J.ui.plan && J.uiApi.canApplyAsyncProject(ticket) && !ac.signal.aborted && state.valid;
+    const measurement = await V.measureLine(plan, line, ac.signal, p => { if (current()) candidateInfo.textContent = tr('字幕の描画範囲を測定中 ', 'Measuring lyric bounds ') + Math.round(p * 100) + '%'; });
+    if (!current()) return;
     const fit = V.fit(controller.result.source, plan.W, plan.H), envelope = V.toVideo(measurement.rect, fit);
     const evaluated = await V.evaluateSafeAsync(controller.result, data().regions, line, envelope, measurement.luminance, measurement.others.map(r => V.toVideo(r, fit)), ac.signal, videoGeometry(measurement, fit));
-    if (plan !== J.ui.plan || project !== J.ui.project || ac.signal.aborted || !state.valid) return;
+    if (!current()) return;
     state.candidates = evaluated; state.measured = measurement; state.line = { ...line }; state.candidatePlan = plan; state.selectedCandidate = -1;
     controller.result.safeZones ||= {}; controller.result.safeZones[V.lineKey(line)] = { text: line.text, start: line.start, end: line.end, candidates: state.candidates };
     J.uiApi.flushSave(); renderCandidates(); dirty();
@@ -120,7 +133,8 @@ function boot() {
     const line = J.ui.plan.lines.find(l => String(l.index) === lineSelect.value), plan = J.ui.plan; if (!line) throw new Error('Select a subtitle');
     if (locked(line)) throw new Error(tr('ロック中の字幕です。', 'This subtitle is locked.'));
     if (![mx.valueAsNumber, my.valueAsNumber].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) throw new Error('Invalid position');
-    const m = await V.measureLine(plan, line, new AbortController().signal); if (plan !== J.ui.plan) return;
+    const ticket = J.uiApi.captureAsyncProject();
+    const m = await V.measureLine(plan, line, new AbortController().signal); if (plan !== J.ui.plan || !J.uiApi.canApplyAsyncProject(ticket)) return;
     const key = V.lineKey(line), p = data().placements[key] || { dx: 0, dy: 0 }; J.uiApi.pushEdit(); data().placements[key] = { dx: p.dx + mx.valueAsNumber / 100 - m.rect.x - m.rect.w / 2, dy: p.dy + my.valueAsNumber / 100 - m.rect.y - m.rect.h / 2, text: line.text }; J.uiApi.replan(); J.uiApi.flushSave(); clearCandidates();
   });
   safe.append(lineSelect, compute, candidateInfo, candidates, apply, resetPosition, manualXY, manualPosition, el('p', tr('解析OFFでも適用済み位置は保持します。推奨色は自動適用しません。モーション全体の領域は有限サンプリングによる推定です。', 'Applied positions persist with analysis OFF. Suggested colors are never applied automatically. Animation bounds use finite sampling.'))); root.append(safe);
@@ -128,16 +142,19 @@ function boot() {
   const batchLines = el('select', null, 'vaBatchLines'); batchLines.multiple = true; batchLines.size = 5; batchLines.setAttribute('aria-label', tr('適用対象の複数字幕', 'Select multiple target subtitles')); batchResults = el('div', null, 'vaBatchResults');
   const batchCompute = act('vaBatchCompute', '選択した字幕の候補を計算', 'Evaluate selected subtitles', async () => {
     if (!state.valid || !controller.result) throw new Error(tr('素材と一致する解析結果が必要です。', 'Matching results are required.'));
-    const selected = [...batchLines.selectedOptions].map(o => +o.value), plan = J.ui.plan, project = J.ui.project;
+    const selected = [...batchLines.selectedOptions].map(o => +o.value), plan = J.ui.plan, ticket = J.uiApi.captureAsyncProject();
     if (!selected.length) throw new Error(tr('字幕を選択してください。', 'Select subtitles.'));
     clearCandidates(); const ac = state.measureAbort = new AbortController(), fit = V.fit(controller.result.source, plan.W, plan.H), pending = [];
+    const current = () => plan === J.ui.plan && J.uiApi.canApplyAsyncProject(ticket) && !ac.signal.aborted && state.valid;
     for (const index of selected) {
       const line = plan.lines.find(l => l.index === index); if (!line) continue;
       if (locked(line)) throw new Error(tr('ロック中の字幕があります。', 'A selected subtitle is locked.'));
-      const measurement = await V.measureLine(plan, line, ac.signal), evaluated = await V.evaluateSafeAsync(controller.result, data().regions, line, V.toVideo(measurement.rect, fit), measurement.luminance, measurement.others.map(r => V.toVideo(r, fit)), ac.signal, videoGeometry(measurement, fit));
+      const measurement = await V.measureLine(plan, line, ac.signal);
+      if (!current()) return;
+      const evaluated = await V.evaluateSafeAsync(controller.result, data().regions, line, V.toVideo(measurement.rect, fit), measurement.luminance, measurement.others.map(r => V.toVideo(r, fit)), ac.signal, videoGeometry(measurement, fit));
+      if (!current()) return;
       if (!evaluated.length) throw new Error(tr('候補のない字幕があります: ', 'No candidate for subtitle: ') + (index + 1));
       pending.push({ line: { ...line }, measurement, candidates: evaluated, previewed: false });
-      if (plan !== J.ui.plan || project !== J.ui.project || ac.signal.aborted || !state.valid) return;
     }
     state.batch = pending; state.batchPlan = plan;
     controller.result.safeZones ||= {}; for (const entry of pending) controller.result.safeZones[V.lineKey(entry.line)] = { text: entry.line.text, start: entry.line.start, end: entry.line.end, candidates: entry.candidates }; J.uiApi.flushSave();

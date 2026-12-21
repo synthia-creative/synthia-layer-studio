@@ -54,6 +54,7 @@ function boot(){
   controls.append(actions);
   async function generate(scope){
     if(busy())return;
+    const ticket=J.uiApi.captureAsyncProject();
     const reactive=scope==='reactive',quick=scope==='easy'||reactive,project=J.ui.project,epoch=J.projectSessionEpoch,audio=J.ui.audio,key=F.audioKey(audio),before=JSON.stringify(state()),cues=F.timelineInput(project,J.ui.plan),cueKey=F.detectionKey(cues,length(),state().minGap,state().boundary);
     let prepared;
     if(quick){try{prepared=E.prepare(state(),project.subtitleCues,audio);}catch(e){notice=e.message;sync();return;}}
@@ -68,7 +69,7 @@ function boot(){
       const subset=quick||scope==='all'?regions:scope==='region'?regions.filter(r=>r.id===selectedRegion):[{id:target.regionId||target.id,start:target.start,end:target.end,auto:true}];
       if(!subset.length)throw new Error(tr('対象区間がありません。区間を追加・選択してください。','No target section. Add or select a section.'));
       let result=reactive?R.generate(snapshot,subset):await F.generate(snapshot,subset,analysis,project,J.videoAnalysisUI,ac.signal);
-      if(ac.signal.aborted||project!==J.ui.project||epoch!==J.projectSessionEpoch||key!==F.audioKey(J.ui.audio)||before!==JSON.stringify(state())||cueKey!==F.detectionKey(F.timelineInput(project,J.ui.plan),length(),state().minGap,state().boundary))return;
+      if(ac.signal.aborted||!J.uiApi.canApplyAsyncProject(ticket)||project!==J.ui.project||epoch!==J.projectSessionEpoch||key!==F.audioKey(J.ui.audio)||before!==JSON.stringify(state())||cueKey!==F.detectionKey(F.timelineInput(project,J.ui.plan),length(),state().minGap,state().boundary))return;
       const s=state();let next;
       if(scope==='effect'){if(result[0])result=[F.effect({...result[0],id:target.id,start:target.start,end:target.end,regionId:target.regionId},'auto')];next=s.autoEffects.flatMap(e=>e.id===target.id?result.slice(0,1):[e]);}
       else{const ids=new Set(subset.map(r=>r.id)),lockedIds=new Set(s.autoEffects.filter(e=>e.locked).map(e=>e.id));next=[...s.autoEffects.filter(e=>e.locked||scope==='region'&&!ids.has(e.regionId)),...result.filter(e=>!lockedIds.has(e.id))];}
@@ -109,7 +110,24 @@ function boot(){
   const options={layout:['bars','mirror','circle','line'],band:['all','low','mid','high'],trigger:['rms','peak','onset','beat','low','mid','high'],targetId:[]},bounds={bars:[8,64,1],sensitivity:[0,4,.01],bassGain:[0,4,.01],midGain:[0,4,.01],trebleGain:[0,4,.01],attackMs:[5,500,1],releaseMs:[20,2000,1],smoothing:[0,.95,.01],peakHoldMs:[0,2000,1],glow:[0,1,.01],height:[.01,.8,.01],jitter:[0,.5,.01],scaleAmount:[0,2,.01],rotationAmount:[-90,90,1],moveAmount:[-.5,.5,.001],opacityAmount:[0,1,.01]};
   for(const [key,[ja,en]] of Object.entries(reactionLabels)){const i=input(reactionGrid,'Reactive-'+key,ja,en,options[key]?'text':'number',options[key]);reactiveFields[key]=i;if(bounds[key]){const [min,max,step]=bounds[key];Object.assign(i,{min:String(min),max:String(max),step:String(step)});}i.addEventListener('change',()=>{const e=current();if(!e||!R.types.includes(e.type))return;const value=options[key]?i.value:i.valueAsNumber;if(!options[key]&&(!Number.isFinite(value)||!i.checkValidity())){sync();return;}mutate(()=>F.updateEffect(state(),e.id,{reactive:{...e.reactive,[key]:value}}));});}
   reactivePanel.append(el('p',tr('画像は追加トラックをONにして素材を読み込んでください。対象がない場合は別の対象へ変更せず反応を停止します。音源の変更後は解析を更新してください。','For images, enable extra tracks and load the image. Missing targets suspend the reaction without retargeting. Refresh analysis after changing audio.')));
-  async function analyzeReactive(){if(busy())return;const project=J.ui.project,epoch=J.projectSessionEpoch,audio=J.ui.audio,key=F.audioKey(audio),ac=new AbortController();job={project,epoch,key,ac,startedEnabled:state().enabled};notice=tr('音声特徴量を解析中…','Analyzing audio features…');sync();try{const features=await R.prepare(audio,state().reactive.features,ac.signal);if(ac.signal.aborted||project!==J.ui.project||epoch!==J.projectSessionEpoch||audio!==J.ui.audio)return;J.uiApi.pushEdit();state().reactive.features=features;notice=tr('音楽連動の解析を更新しました。','Audio reaction features updated.');J.studioChanged();}catch(e){notice=e.name==='AbortError'?tr('解析を中止しました。','Analysis cancelled.'):e.message;}finally{if(job?.ac===ac)job=null;sync();}}
+  async function analyzeReactive(){
+    if(busy())return;
+    const project=J.ui.project,epoch=J.projectSessionEpoch,audio=J.ui.audio,key=F.audioKey(audio),ac=new AbortController();
+    const ticket=J.uiApi.captureAsyncProject();
+    const current=()=>J.uiApi.canApplyAsyncProject(ticket)&&epoch===J.projectSessionEpoch&&audio===J.ui.audio;
+    job={project,epoch,key,ac,startedEnabled:state().enabled};
+    notice=tr('音声特徴量を解析中…','Analyzing audio features…');sync();
+    try{
+      const features=await R.prepare(audio,state().reactive.features,ac.signal);
+      if(ac.signal.aborted||!current())return;
+      J.uiApi.pushEdit();state().reactive.features=features;
+      notice=tr('音楽連動の解析を更新しました。','Audio reaction features updated.');J.studioChanged();
+    }catch(e){
+      if(current())notice=e.name==='AbortError'?tr('解析を中止しました。','Analysis cancelled.'):e.message;
+    }finally{
+      if(job?.ac===ac)job=null;sync();
+    }
+  }
   const analyzeButton=button('AnalyzeReactive','音声特徴量を解析','Analyze audio features',analyzeReactive,advanced),featureStatus=el('p',null,'ifxFeatureStatus');advanced.append(featureStatus);
   function deleteEffect(){const e=current();if(!e||e.locked)return;mutate(()=>{const key=e.source==='auto'?'autoEffects':'manualEffects';state()[key]=state()[key].filter(x=>x.id!==e.id);selectedEffect='';selectionActive=false;});}
   function duplicateEffect(){const e=current();if(!e||busy())return;mutate(()=>{if(state().manualEffects.length>=512)throw new Error('Manual FX limit: 512');const next=F.effect({...e,id:F.id(),locked:false});state().manualEffects.push(next);state().enabled=true;state().manual=true;state().preview=true;selectedEffect=next.id;selectionActive=true;});selectEffect(selectedEffect);}

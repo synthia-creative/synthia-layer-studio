@@ -5,24 +5,41 @@
         status.setAttribute('role', 'status');
         J.studioRecoveryStatus = text => status.textContent = text;
         root.append(J.studioButton('studioSaveNow', '今すぐ自動保存', 'Save snapshot now', () => J.saveStudioSnapshot()), status, el('p', tr('操作変更後・15秒ごと・完成MP4とPNG出力前にIndexedDBへ保存します。次回起動時に復元／破棄を選べます。音源・画像・動画は別途再読込が必要です。フォントファイルはプロジェクト内データから復元されます。拡張をOFFにすると復元用保存を削除します。', 'Save to IndexedDB after edits, every 15 seconds, and before completed MP4 / PNG export. Choose restore or discard on next launch. Reload audio, images and videos separately. Embedded fonts are restored. Turning this extension OFF deletes the recovery snapshot.')));
-        let timer = null, wasEnabled = false;
+        let timer = null, previous = null;
         const schedule = () => {
             clearTimeout(timer);
             if (J.studioRecoveryPending)
                 return;
             const enabled = J.studioOn(J.ui.project, 'autosave');
-            if (!enabled) {
-                if (wasEnabled)
-                    J.deleteStudioSnapshot().catch(e => J.studioRecoveryStatus(e.message));
-                wasEnabled = false;
+            const ticket = J.projectPersistence.capture();
+            if (!ticket) {
+                if (enabled || previous?.enabled) J.studioRecoveryStatus(tr('自動保存を保留しています', 'Recovery save on hold'));
                 return;
             }
-            wasEnabled = true;
+            const previousInSession = previous?.sessionToken === ticket.sessionToken ? previous : null;
+            if (!enabled) {
+                // 別プロジェクトで拡張が無効でも、前の確定済み復元データは削除しない。
+                const deletePending = !!(previousInSession?.enabled || previousInSession?.deletePending);
+                previous = { sessionToken: ticket.sessionToken, enabled, deletePending };
+                J.studioRecoveryStatus('');
+                if (deletePending) {
+                    const intent = previous;
+                    J.deleteStudioSnapshot(ticket).then(deleted => {
+                        if (deleted && previous === intent) intent.deletePending = false;
+                    }).catch(e => {
+                        if (J.projectPersistence.isCurrent(ticket)) J.studioRecoveryStatus(e.message);
+                    });
+                }
+                return;
+            }
+            previous = { sessionToken: ticket.sessionToken, enabled, deletePending: false };
+            J.studioRecoveryStatus(tr('自動保存待ち', 'Recovery save pending'));
             timer = setTimeout(() => {
                 if (!J.ui.exporting)
-                    J.saveStudioSnapshot();
+                    J.saveStudioSnapshot(ticket.project, ticket);
             }, 350);
         };
+        J.scheduleStudioRecovery = schedule;
         const old = J.syncLayerUI;
         J.syncLayerUI = () => { old(); schedule(); };
         J.syncLayerUI();
@@ -30,9 +47,10 @@
             if (!J.studioRecoveryPending && !J.ui.exporting)
                 J.saveStudioSnapshot();
         }, 15000);
+        const readEpoch = J.projectSessionEpoch;
         try {
             const saved = await J.readStudioSnapshot();
-            if (saved?.schema !== 1 || !Number.isFinite(saved.time) || !J.studioOn(saved.project, 'autosave')) {
+            if (readEpoch !== J.projectSessionEpoch || saved?.schema !== 1 || !Number.isFinite(saved.time) || !J.studioOn(saved.project, 'autosave')) {
                 J.studioRecoveryPending = false;
                 schedule();
                 return;
@@ -48,9 +66,9 @@
                 restore.disabled = discard.disabled = true;
                 try {
                     await J.restoreStudioFonts(J.normalizeStudio(saved.project.studio).fontFiles);
+                    if (readEpoch !== J.projectSessionEpoch) throw new Error(tr('別のプロジェクトが開かれています。', 'Another project has been opened.'));
                     J.studioRecoveryPending = false;
-                    J.uiApi.restoreProject(saved.project);
-                    await J.saveStudioSnapshot();
+                    if (!await J.uiApi.restoreProject(saved.project)) throw new Error(tr('復元を完了できませんでした。', 'Restore did not complete.'));
                     dialog.close();
                     dialog.remove();
                 }
@@ -63,10 +81,9 @@
             discard.addEventListener('click', async () => {
                 restore.disabled = discard.disabled = true;
                 try {
-                    await J.deleteStudioSnapshot();
+                    if (!await J.deleteStudioSnapshot()) throw new Error(tr('復元データの破棄を完了できませんでした。', 'Discard did not complete.'));
                     J.studioRecoveryPending = false;
-                    await J.uiApi.resetAll();
-                    wasEnabled = false;
+                    if (!await J.uiApi.resetAll()) throw new Error(tr('初期化を完了できませんでした。', 'Reset did not complete.'));
                     dialog.close();
                     dialog.remove();
                 }

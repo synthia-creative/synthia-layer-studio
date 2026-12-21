@@ -37,15 +37,18 @@
         fileLabel.className = 'file';
         fileLabel.append(file);
         root.append(fileLabel);
+        let importRequest = 0;
         file.addEventListener('change', async () => {
             const f = file.files?.[0];
             if (!f)
                 return;
-            const epoch = J.projectSessionEpoch;
+            const request = ++importRequest, ticket = J.uiApi.captureAsyncProject();
+            const current = () => request === importRequest && J.uiApi.canApplyAsyncProject(ticket);
             try {
-                const cues = J.studioParseLRC(await f.text(), J.ui.audio?.duration || 0, J.ui.project.studio.tapGap);
-                if (epoch !== J.projectSessionEpoch)
+                const text = await f.text();
+                if (!current())
                     return;
+                const cues = J.studioParseLRC(text, J.ui.audio?.duration || 0, J.ui.project.studio.tapGap);
                 if (J.ui.tap)
                     J.uiApi.stopTap();
                 J.uiApi.pushEdit();
@@ -54,10 +57,10 @@
                 J.studioChanged();
             }
             catch (error) {
-                J.uiApi.toast(error.message);
+                if (current()) J.uiApi.toast(error.message);
             }
             finally {
-                file.value = '';
+                if (request === importRequest) file.value = '';
             }
         });
         const cues = () => J.ui.project.subtitleCues || J.studioPlanCues(J.ui.plan), name = () => ((J.ui.project.title || 'lyrics').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'lyrics');

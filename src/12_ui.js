@@ -16,6 +16,160 @@ const ICON = {
 };
 
 const S = { project: null, plan: null, audio: null, renderer: new J.Renderer(), playing: false, previewRate: 1, previewEngine: 'media', t: 0, t0: 0, loop: 'all', loopHold: null, need: true, exporting: null, tap: null, slow: false, lineEls: [], curLine: -2 };
+// この接続口は既存の表示・入力ハンドラーから独立している。
+function createCueConnection(state, cueAtTime, onBlocked = () => {}) {
+  let sessionToken = Symbol('project');
+  let revision = 0;
+  let selection = null;
+  let confirmed = null;
+  let adopting = null;
+  let blocked = false;
+  let planningDepth = 0;
+
+  function uniqueCue(cueId) {
+    return cueId != null && Array.isArray(state.project?.subtitleCues) &&
+      state.project.subtitleCues.filter(cue => cue.id === cueId).length === 1;
+  }
+
+  function ready() {
+    return !adopting && !blocked && !planningDepth && confirmed &&
+      confirmed.project === state.project && confirmed.plan === state.plan &&
+      confirmed.revision === revision && confirmed.cues === state.project.subtitleCues &&
+      (!confirmed.rows || (confirmed.rows.length === confirmed.cues.length &&
+        confirmed.rows.every((cue, index) => cue === confirmed.cues[index])));
+  }
+
+  function setBlocked(next) {
+    if (blocked === next) return;
+    blocked = next;
+    onBlocked(next);
+  }
+
+  function selectedCueId() {
+    if (selection && (!uniqueCue(selection.id) ||
+        state.project.subtitleCues !== selection.cues ||
+        !selection.cues.includes(selection.cue))) selection = null;
+    return selection?.id ?? null;
+  }
+
+  return {
+    isBlocked: () => blocked,
+    capture: () => ({ sessionToken, revision, project: state.project, plan: state.plan }),
+    isReady: ready,
+
+    adopt(next, apply) {
+      const token = Symbol('project');
+      sessionToken = adopting = token;
+      confirmed = selection = null;
+      state.project = next;
+      try {
+        return apply();
+      } catch (error) {
+        if (adopting === token) {
+          confirmed = null;
+          setBlocked(true);
+        }
+        throw error;
+      } finally {
+        if (adopting === token) {
+          adopting = null;
+          if (confirmed?.project === state.project && confirmed.plan === state.plan) setBlocked(false);
+        }
+      }
+    },
+
+    replan(run) {
+      const attempt = ++revision;
+      const generation = sessionToken;
+      const project = state.project;
+      confirmed = null;
+      // 削除通知がない経路でも、計画をまたいで同じIDの実体を推定しない。
+      selection = null;
+      planningDepth++;
+      try {
+        const plan = run();
+        // 再入が起きた場合は一連の結果を保留し、次の単独成功を待つ。
+        if (planningDepth === 1 && attempt === revision && generation === sessionToken &&
+            state.project === project && state.plan === plan && Array.isArray(plan?.lines)) {
+          const cues = project.subtitleCues;
+          confirmed = { project, plan, revision: attempt, cues, rows: Array.isArray(cues) ? cues.slice() : null };
+          if (!adopting) setBlocked(false);
+        } else {
+          confirmed = null;
+          setBlocked(true);
+        }
+        return plan;
+      } catch (error) {
+        confirmed = null;
+        setBlocked(true);
+        throw error;
+      } finally {
+        planningDepth--;
+      }
+    },
+
+    snapshot() {
+      if (!ready()) return null;
+      const editCueId = selectedCueId();
+      const line = Number.isFinite(state.t) ? cueAtTime(state.plan, state.t) : null;
+      return {
+        sessionToken, planRevision: revision, editCueId,
+        playbackCueId: uniqueCue(line?.cueId) ? line.cueId : null,
+        playbackLineIndex: line?.index ?? null,
+      };
+    },
+
+    selectCue(token, planRevision, cueId) {
+      if (!ready() || token !== sessionToken || planRevision !== revision) return false;
+      if (!uniqueCue(cueId)) return false;
+      const cues = state.project.subtitleCues;
+      selection = { id: cueId, cues, cue: cues.find(cue => cue.id === cueId) };
+      return true;
+    },
+  };
+}
+// 故障時は既存の表示面を隔離する。planや履歴は書き換えない。
+let planFailureUi = null;
+let failedPlanGeneration = 0;
+let editorPhase = 'starting';
+let editorBindings = 'new';
+let editorFrameStarted = false;
+function setPlanFailureUi(blocked) {
+  const app = $('app');
+  if (blocked) {
+    if (planFailureUi) return;
+    failedPlanGeneration++;
+    const notice = document.createElement('p');
+    notice.setAttribute('role', 'alert');
+    notice.textContent = J.layerText(
+      '再計画に失敗したため編集を停止しています。',
+      'Editing is paused because the preview plan could not be confirmed.');
+    planFailureUi = { inert: app.inert, visibility: app.style.visibility, notice };
+    app.inert = true;
+    app.style.visibility = 'hidden';
+    app.before(notice);
+    if (editorPhase === 'ready') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = J.layerText('再計画を再試行', 'Retry preview plan');
+      button.addEventListener('click', retryProjectPlan);
+      notice.append(' ', button);
+    }
+  } else if (planFailureUi && editorPhase === 'ready') {
+    app.style.visibility = planFailureUi.visibility;
+    app.inert = planFailureUi.inert;
+    planFailureUi.notice.remove();
+    planFailureUi = null;
+  }
+}
+const cueConnection = createCueConnection(S, (plan, time) => J.cueAtTime(plan, time), setPlanFailureUi);
+// エディター外にフォーカスが移っても、後段の削除ショートカットを起動しない。
+window.addEventListener('keydown', event => {
+  if (cueConnection.isBlocked() && (event.key === 'Delete' || event.key === 'Backspace')) {
+    event.preventDefault();
+  }
+}, true);
+
 const LOOP_CYCLE = ['all', 'line', 'cut', false];
 let cueRerollHold = null;
 const LOOP_COPY = {
@@ -193,7 +347,13 @@ function setBadges(d) {
   return (d && d.extra ? '<span class="set-badge ex" title="最初の公開版のあとに追加">追加</span>' : '') + (d && d.wa ? '<span class="set-badge" title="和風の演出">和</span>' : '')
     + (d && d.set && SET_UI[d.set] ? `<span class="set-badge set-${d.set}" title="${SET_UI[d.set].name}">${SET_UI[d.set].badge}</span>` : '');
 }
-function loadLocal() { try { const s = localStorage.getItem(LS_KEY); if (s) return mergeProject(JSON.parse(s)); } catch (e) {} return mergeProject(null); }
+function loadLocal() {
+  try {
+    localSaveBase = localStorage.getItem(LS_KEY);
+    if (localSaveBase) return mergeProject(JSON.parse(localSaveBase));
+  } catch (e) {}
+  return mergeProject(null);
+}
 function showProjectLoadNotice() {
   let dlg = $('projectLoadNotice');
   if (!dlg) {
@@ -210,10 +370,148 @@ function showProjectLoadNotice() {
   }
   pause(); dlg.showModal(); dlg.querySelector('button').focus();
 }
-let saveTimer = 0;
-function autosave() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 700); }
-function flushSave() { clearTimeout(saveTimer); try { localStorage.setItem(LS_KEY, JSON.stringify(S.project)); } catch (e) {} }
-window.addEventListener('pagehide', () => { if (S.project) flushSave(); });
+let saveTimer = 0, pendingSave = null, localSaveState = 'unavailable', localSaveNotice = null;
+let displacedUnsaved = false, saveRevision = 0;
+let localSaveBase = null;
+function withProjectStorageLock(action) {
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(LS_KEY, action) : action();
+}
+function localStorageVersion() {
+  try {
+    return localStorage.getItem(LS_KEY) === localSaveBase ? 'current' : 'conflict';
+  } catch (error) {
+    return 'failed';
+  }
+}
+function sameProject(ticket) {
+  const now = cueConnection.capture();
+  return ticket.project === now.project && ticket.sessionToken === now.sessionToken;
+}
+function currentPlan(ticket) {
+  const now = cueConnection.capture();
+  return sameProject(ticket) && ticket.revision === now.revision && ticket.plan === now.plan;
+}
+function editorUnavailable() { return editorPhase !== 'ready' || cueConnection.isBlocked(); }
+function canSaveProject() { return !editorUnavailable() && !needsReplan && !!cueConnection.isReady(); }
+function captureAsyncProject() { return { ...cueConnection.capture(), failedPlanGeneration }; }
+function canApplyAsyncProject(ticket) {
+  return !!ticket && ticket.failedPlanGeneration === failedPlanGeneration &&
+    sameProject(ticket) && !editorUnavailable() && !!cueConnection.isReady();
+}
+function reportLocalSave(state) {
+  localSaveState = state;
+  J.refreshWorkspaceSave?.();
+  const message = state === 'failed' ? J.layerText('プロジェクトを保存できませんでした。変更は未保存です。', 'Could not save the project. Changes are unsaved.')
+    : state === 'conflict' && !J.refreshWorkspaceSave ? J.layerText('別のタブで保存内容が更新されました。このタブからの保存は保留されています。必要な変更はJSONで保存してから再読み込みしてください。', 'Another tab updated the saved project. Saving from this tab is on hold. Export your changes as JSON before reloading.')
+    : state === 'held' ? J.layerText('保存を保留しています。変更は未保存です。', 'Saving is on hold. Changes are unsaved.') : '';
+  if (!message && !displacedUnsaved && !localSaveNotice) return;
+  if (!localSaveNotice) {
+    localSaveNotice = document.createElement('p');
+    localSaveNotice.setAttribute('role', 'status');
+    $('app').before(localSaveNotice);
+  }
+  const previous = displacedUnsaved ? J.layerText('前のプロジェクトに保存できなかった変更があります。', 'The previous project had changes that could not be saved.') : '';
+  localSaveNotice.textContent = [message, previous].filter(Boolean).join(' ');
+  localSaveNotice.hidden = !localSaveNotice.textContent;
+}
+function reserveLocalSave() {
+  clearTimeout(saveTimer);
+  saveRevision++;
+  pendingSave = S.project ? cueConnection.capture() : null;
+  reportLocalSave(pendingSave ? (localSaveState === 'conflict' ? 'conflict' : canSaveProject() ? 'pending' : 'held') : 'unavailable');
+  return pendingSave;
+}
+function writeLocalSave(ticket) {
+  const result = withProjectStorageLock(() => commitLocalSave(ticket));
+  return result?.catch ? result.catch(() => {
+    if (ticket === pendingSave) reportLocalSave('failed');
+    return 'failed';
+  }) : result;
+}
+function commitLocalSave(ticket) {
+  if (!ticket) return 'unavailable';
+  if (ticket !== pendingSave || !sameProject(ticket)) return 'stale';
+  if (!canSaveProject() || !currentPlan(ticket)) {
+    reportLocalSave('held');
+    return 'held';
+  }
+  try {
+    const current = localStorage.getItem(LS_KEY);
+    if (current !== localSaveBase) {
+      reportLocalSave('conflict');
+      return 'conflict';
+    }
+    const next = JSON.stringify(ticket.project);
+    if (current !== next) localStorage.setItem(LS_KEY, next);
+    localSaveBase = next;
+  } catch (error) {
+    reportLocalSave('failed');
+    return 'failed';
+  }
+  pendingSave = null;
+  reportLocalSave('saved');
+  J.scheduleStudioRecovery?.();
+  return 'saved';
+}
+function autosave() {
+  const ticket = reserveLocalSave();
+  if (ticket && canSaveProject()) saveTimer = setTimeout(() => writeLocalSave(ticket), 700);
+  J.scheduleStudioRecovery?.();
+}
+function flushSave() {
+  const result = writeLocalSave(reserveLocalSave());
+  J.scheduleStudioRecovery?.();
+  return result;
+}
+window.addEventListener('pagehide', () => {
+  if (pendingSave) writeLocalSave(pendingSave);
+});
+window.addEventListener('storage', event => {
+  if (event.storageArea === localStorage && (event.key === LS_KEY || event.key === null) && localStorageVersion() === 'conflict') {
+    reportLocalSave('conflict');
+    J.scheduleStudioRecovery?.();
+  }
+});
+// 同じゲートを復元用の永続化にも提供する。世代はJSONへ書かない。
+J.projectPersistence = {
+  capture: () => canSaveProject() ? { ...cueConnection.capture(), saveRevision } : null,
+  isCurrent: ticket => !!ticket && canSaveProject() && ticket.saveRevision === saveRevision && currentPlan(ticket),
+  status: () => ({ local: localSaveState, unsaved: !!pendingSave, previousUnsaved: displacedUnsaved }),
+  withStorageLock: withProjectStorageLock,
+  localVersion: localStorageVersion,
+  readyForRecovery: ticket => !pendingSave && JSON.stringify(ticket.project) === localSaveBase,
+};
+async function adoptProject(next, apply, isCurrent, discard = false) {
+  return J.withStudioRecoveryWriteBarrier(async () => {
+    if (!isCurrent()) return false;
+    const project = next();
+    if (pendingSave && needsReplan && !editorUnavailable()) replan();
+    if (localStorageVersion() === 'conflict') {
+      reportLocalSave('conflict');
+      throw new Error(J.layerText('別のタブの保存と競合しています。', 'Another tab saved a newer project.'));
+    }
+    if (pendingSave) await writeLocalSave(pendingSave);
+    if (pendingSave) {
+      if (!discard) throw new Error(J.layerText('現在の変更を保存できないため、別のプロジェクトを開けません。', 'Save the current changes before opening another project.'));
+      displacedUnsaved = true;
+    }
+    if (!isCurrent()) return false;
+    if (S.tap) stopTap();
+    pause();
+    if (!isCurrent()) return false;
+    clearTimeout(saveTimer);
+    pendingSave = null;
+    try {
+      cueConnection.adopt(project, apply);
+    } finally {
+      // 採用後の例外でも未保存を保持し、後続の正常な計画で再評価する。
+      autosave();
+    }
+    await flushSave();
+    return true;
+  });
+}
 
 /* ---------------- planning ---------------- */
 function audioLike() {
@@ -233,11 +531,27 @@ function langNote() {
   if (langNote.last !== undefined && langNote.last !== J.lang) { try { renderFontRoles(); } catch (e) {} }   // font menus show the language's faces
   langNote.last = J.lang;
 }
-function replan() {
+function runPlan(update) {
+  clearTimeout(replanTimer);
+  needsReplan = false;
+  try { return cueConnection.replan(update); }
+  finally { autosave(); }
+}
+function replan() { return runPlan(replanEditor); }
+function replanWithSync() {
+  return runPlan(() => { syncUI(); return replanEditor(); });
+}
+function retryProjectPlan() {
+  if (editorPhase !== 'ready' || !cueConnection.isBlocked()) return false;
+  try { replanWithSync(); return true; }
+  catch (error) { console.error(error); return false; }
+}
+
+function replanEditor() {
   // Imports, project loading and undo can switch to explicit SRT timing mid-tap.
   if (S.tap && Array.isArray(S.project.subtitleCues)) { pause(); resetTapSession(); }
   cueRerollHold = null;
-  S.plan = J.plan(S.project, audioLike());
+  const plan = S.plan = J.plan(S.project, audioLike());
   S.project.globalLook = J.globalLookBaseline(S.project, S.plan);
   // lines locked in older projects (seed only): take a snapshot now, so from here on they stay exactly as they are
   for (const [i, o] of Object.entries(S.project.overrides || {})) if (o && o.lock && !Array.isArray(o.lockedCuts)) { const snap = J.lineSnapshot(S.plan, +i); if (snap) o.lockedCuts = snap; }
@@ -247,13 +561,16 @@ function replan() {
   renderLines(); sizeViewport(); drawTimeline(); updateTimeUI();
   lastCutIdx = -2;
   if (typeof cutPick !== 'undefined' && cutPick.g) fillCutPick();
-  S.need = true; autosave(); ensureFonts(); drawSwatch(); showNow();
+  S.need = true; ensureFonts(); drawSwatch(); showNow();
   if (J.syncLayerUI) J.syncLayerUI();
   clearTimeout(warmTimer); warmTimer = setTimeout(warm, 450);
+  return plan;
 }
 /* pre-decompose glyphs used by piece animations while the editor is idle, so playback does not hitch */
 let warmTimer = 0, warmJob = 0;
 function warm() {
+  if (!canSaveProject()) return;
+  const ticket = cueConnection.capture();
   const job = ++warmJob;
   const cuts = S.plan.cuts.filter(c => c.enter === 'assemble' || ['explode', 'fall', 'drift'].includes(c.exit));
   const src = $('view');
@@ -262,7 +579,7 @@ function warm() {
   let i = 0;
   const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(() => f(null), 40);
   const step = (deadline) => {
-    if (job !== warmJob || S.exporting) return;
+    if (job !== warmJob || S.exporting || !canSaveProject() || !currentPlan(ticket)) return;
     do {
       const c = cuts[i++]; if (!c) break;
       const ts = [];
@@ -274,24 +591,43 @@ function warm() {
   };
   idle(step);
 }
-let replanTimer = 0;
-const replanSoon = (ms = 220) => { clearTimeout(replanTimer); replanTimer = setTimeout(replan, ms); };
+let replanTimer = 0, needsReplan = false;
+function replanSoon(ms = 220) {
+  clearTimeout(replanTimer);
+  needsReplan = true;
+  autosave();
+  const ticket = cueConnection.capture();
+  replanTimer = setTimeout(() => {
+    if (!sameProject(ticket) || editorUnavailable()) return;
+    try { replan(); } catch (error) { console.error(error); }
+  }, ms);
+}
 let fontKey = '';
+let fontTicket = null;
 let thumbFonts = null;
 async function ensureFonts() {
+  const ticket = cueConnection.capture();
   const txt = S.project.lyrics + (S.project.title || '') + (S.project.artist || '') + HUD_CHARS;
   const keys = J.fontsOfPlan(S.plan);                       // only the faces this plan draws with
   const key = txt + '|' + keys.join(',') + '|' + Object.keys(J.FONTS).length + '|' + J.lang;   // the lyric language changes the faces
-  if (key === fontKey) return;
+  if (key === fontKey && (!fontTicket || currentPlan(fontTicket))) return;
   fontKey = key;
+  fontTicket = ticket;
   showMsg('フォントを読み込み中…');
   try { await J.ensureFonts(txt, keys); } catch (e) {}
+  if (fontTicket !== ticket) return;
+  fontTicket = null;
+  if (!currentPlan(ticket) || !canSaveProject()) { fontKey = ''; return; }
   showMsg(null); S.need = true; drawStyleGrid(); loadThumbFonts();
 }
 // style thumbnails need two glyphs of every style's display face — fetched only once the style grid is actually shown
 function loadThumbFonts() {
   if (thumbFonts || !$('styleGrid').offsetParent) return;
-  thumbFonts = J.ensureFonts('歌詞', [...new Set(J.STYLE_ORDER.map(k => J.STYLES[k].fonts.display[0]))]).then(() => drawStyleGrid()).catch(() => {});
+  const ticket = cueConnection.capture();
+  thumbFonts = J.ensureFonts('歌詞', [...new Set(J.STYLE_ORDER.map(k => J.STYLES[k].fonts.display[0]))]).then(() => {
+    if (currentPlan(ticket) && canSaveProject()) drawStyleGrid();
+    else thumbFonts = null;
+  }).catch(() => { thumbFonts = null; });
 }
 function showMsg(m) { const el = $('viewMsg'); if (!m) { el.hidden = true; return; } el.textContent = m; el.hidden = false; }
 
@@ -323,6 +659,7 @@ function drawCenterGuide(ctx, k) {
   ctx.setLineDash([]); ctx.restore();
 }
 function draw() {
+  if (editorUnavailable()) return;
   const c = $('view'), ctx = c.getContext('2d');
   const t0 = performance.now();
   if (J.drawLayerPreview) J.drawLayerPreview(ctx, S.plan, S.t, { scale: c.width / S.plan.W, fast: S.playing && S.slow });
@@ -334,6 +671,7 @@ function draw() {
 }
 function tick(now) {
   requestAnimationFrame(tick);
+  if (editorUnavailable()) { if (S.playing) pause(); return; }
   if (S.exporting) return;
   if (S.playing) {
     // rAF timestamps can precede the moment play()/seek() stamped t0 → clamp so t never goes negative
@@ -352,8 +690,10 @@ function updateTimeUI() {
   $('timeNow').textContent = J.fmtTime(S.t);
   $('timeDur').textContent = J.fmtTime(S.plan.duration);
   if (!S.scrubbing) $('scrub').value = String(Math.round(S.t / Math.max(0.001, S.plan.duration) * 10000));
+  J.refreshWorkspaceCues?.();
 }
 function play() {
+  if (editorUnavailable()) return;
   refreshLoopHold();
   if (S.audio) AP.play(S.t, S.previewRate, S.previewEngine);
   else S.t0 = performance.now() - S.t * 1000 / S.previewRate;
@@ -890,6 +1230,7 @@ const ED = { undo: [], redo: [] };
 const edSnap = () => JSON.stringify({ look: Object.fromEntries(HKEYS.filter(k => k !== 'localLooks' && k !== 'overrides').map(k => [k, S.project[k] ?? null])), studio: S.project.studio || null, videoAnalysisEdits: { regions: S.project.videoAnalysis?.regions || [], placements: S.project.videoAnalysis?.placements || {} }, lyrics: S.project.lyrics, subtitleCues: S.project.subtitleCues || null, fillerSettings: S.project.fillerSettings, localLooks: S.project.localLooks || null, lineTimes: S.project.timing.lineTimes || {}, ov: S.project.overrides, range: S.project.exportRange || null });
 function pushEdit() { const s = edSnap(); if (ED.undo[ED.undo.length - 1] !== s) ED.undo.push(s); if (ED.undo.length > 60) ED.undo.shift(); ED.redo = []; updateEditBtns(); }
 function edGo(d) {
+  if (editorUnavailable()) return;
   const from = d < 0 ? ED.undo : ED.redo, to = d < 0 ? ED.redo : ED.undo;
   if (!from.length) return;
   const o = JSON.parse(from.pop()), cur = JSON.parse(edSnap());
@@ -903,7 +1244,7 @@ function edGo(d) {
   S.project.fillerSettings = J.normalizeFillerSettings(o.fillerSettings);
   S.project.lyrics = o.lyrics; S.project.timing.lineTimes = o.lineTimes; $('lyrics').value = o.lyrics;
   if ('ov' in o) { S.project.overrides = o.ov || {}; S.project.exportRange = o.range || null; }
-  fontKey = ''; syncUI(); replan(); commit(); flushSave(); updateEditBtns();
+  fontKey = ''; replanWithSync(); commit(); flushSave(); updateEditBtns();
   toast(d < 0 ? '元に戻しました' : 'やり直しました');
 }
 // 歌詞を消す: lyrics + everything tied to line numbers (times, per-line settings, export range); undoable
@@ -924,24 +1265,31 @@ J.projectSessionEpoch = 0;
 let audioNameDefault = '';
 async function resetAll() {
   if (S.exporting || J.layerSession?.busy) return;
-  J.projectSessionEpoch++;
-  if (S.tap) stopTap();
-  pause();
-  S.project = mergeProject(null); S.project.lyrics = '';
-  J.videoAnalysisProjectLoaded?.();
-  S.audio = null; AP.clear(); audioSeq++; setPreviewRate(1); if ($('audioFile')) $('audioFile').value = '';
-  J.resetLayerProjectSession?.();
-  J.resetNativeSpectrumSession?.();
-  $('audioName').textContent = audioNameDefault;
-  ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
-  TL.z = 1; TL.off = 0; TL.drag = -1; TL.dragView = null;
-  S.loop = 'all'; S.loopHold = null; cueRerollHold = null; syncLoopBtn();
-  if ($('fileProject')) $('fileProject').value = '';
-  $('lyrics').value = ''; fontKey = '';
-  syncUI(); replan(); commit(); updateEditBtns(); flushSave(); seek(0);
-  toast(J.layerText('プロジェクトを初期化しました。共通ライブラリは保持しています。', 'Project reset. Shared libraries have been kept.'));
+  const epoch = J.projectSessionEpoch, requestId = ++projectReadRequest;
+  const isCurrent = () => epoch === J.projectSessionEpoch && requestId === projectReadRequest && !S.exporting && !J.layerSession?.busy;
+  const reset = await adoptProject(() => mergeProject(null), () => {
+    J.projectSessionEpoch++;
+    S.project.lyrics = '';
+    J.videoAnalysisProjectLoaded?.();
+    S.audio = null; AP.clear(); audioSeq++; setPreviewRate(1); if ($('audioFile')) $('audioFile').value = '';
+    J.resetLayerProjectSession?.();
+    J.resetNativeSpectrumSession?.();
+    $('audioName').textContent = audioNameDefault;
+    ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
+    TL.z = 1; TL.off = 0; TL.drag = -1; TL.dragView = null;
+    S.loop = 'all'; S.loopHold = null; cueRerollHold = null; syncLoopBtn();
+    if ($('fileProject')) $('fileProject').value = '';
+    $('lyrics').value = ''; fontKey = '';
+    syncUI(); replan(); commit(); updateEditBtns(); seek(0);
+  }, isCurrent, true);
+  if (reset) toast(J.layerText('プロジェクトを初期化しました。共通ライブラリは保持しています。', 'Project reset. Shared libraries have been kept.'));
+  return reset;
 }
-function updateEditBtns() { const u = $('btnUndoEdit'); if (u) u.disabled = !ED.undo.length; }
+function updateEditBtns() {
+  const undo = $('btnUndoEdit'), redo = $('workspaceRedo');
+  if (undo) undo.disabled = !ED.undo.length;
+  if (redo) redo.disabled = !ED.redo.length;
+}
 
 /* ---------------- 書き出す範囲（選んだ行だけ） ---------------- */
 function exportRangeLines() {
@@ -1762,19 +2110,24 @@ function bind() {
   let drag = false, raf = 0, pendingDrag = null;
   const applyDrag = () => { const ev = pendingDrag; pendingDrag = null; if (ev && TL.drag >= 0) tlDragTo(TL.drag, ev); };
   tl.addEventListener('pointerdown', e => {
-    if (S.exporting || e.button !== 0) return;
+    if (editorUnavailable() || S.exporting || e.button !== 0 || e.pointerType === 'touch') return;
     tl.setPointerCapture(e.pointerId);
     const h = S.tap || S.exporting ? -1 : tlHandleAt(e);
     if (h >= 0) { pushEdit(); if (Array.isArray(S.project.subtitleCues)) TL.dragView = tlView(); TL.drag = h; pause(); tl.style.cursor = 'ew-resize'; return; }
     drag = true; timelineSeek(e);
   });
   tl.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
     if (TL.drag >= 0) { pendingDrag = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey }; cancelAnimationFrame(raf); raf = requestAnimationFrame(applyDrag); return; }
     if (drag) { timelineSeek(e); return; }
     const hv = tlHandleAt(e); if (hv !== TL.hover) { TL.hover = hv; tl.style.cursor = hv >= 0 ? 'ew-resize' : 'pointer'; drawTimeline(); }
   });
   const endDrag = () => { cancelAnimationFrame(raf); applyDrag(); if (TL.drag >= 0) { TL.drag = -1; TL.dragView = null; flushSave(); renderLines(); drawTimeline(); } drag = false; };
   tl.addEventListener('pointerup', endDrag); tl.addEventListener('pointercancel', endDrag);
+  tl.addEventListener('click', e => {
+    // タッチの横スクロールでは再生位置を変えず、タップだけでシークする。
+    if (e.pointerType === 'touch' && !editorUnavailable() && !S.exporting) timelineSeek(e);
+  });
   tl.addEventListener('pointerleave', () => { if (TL.hover >= 0 && TL.drag < 0) { TL.hover = -1; drawTimeline(); } });
   tl.addEventListener('wheel', e => {
     e.preventDefault();
@@ -1787,6 +2140,7 @@ function bind() {
   $('tlOut').addEventListener('click', () => tlZoom(1 / 1.6));
   $('tlFit').addEventListener('click', () => { TL.z = 1; TL.off = 0; drawTimeline(); });
   $('btnUndoEdit').addEventListener('click', () => edGo(-1));
+  $('workspaceRedo').addEventListener('click', () => edGo(1));
   $('tapBack').addEventListener('click', tapBack);
   bindRangeUI();
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
@@ -1899,26 +2253,7 @@ function bind() {
     dlg.returnValue = ''; dlg.showModal();
   });
   $('resetDlg').addEventListener('close', () => { if ($('resetDlg').returnValue === 'reset') resetAll(); });
-  $('fileProject').addEventListener('change', async e => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    const epoch = J.projectSessionEpoch;
-    try {
-      const content = await f.text();
-      if (epoch !== J.projectSessionEpoch) return;
-      const next = mergeProject(JSON.parse(content));
-      if (S.tap) stopTap();
-      pause();
-      S.project = next;
-      J.videoAnalysisProjectLoaded?.();
-      // Both edit history and look proposals belong to the project that was closed.
-      ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
-      fontKey = '';
-      syncUI(); replan(); commit(); updateEditBtns(); flushSave();
-      warnLegacyFonts(); showProjectLoadNotice();
-    }
-    catch (err) { if (epoch !== J.projectSessionEpoch) return; showMsg('プロジェクトを読み込めませんでした'); setTimeout(() => showMsg(null), 2500); }
-    e.target.value = '';
-  });
+  $('fileProject').addEventListener('change', handleProjectFileChange);
   J.cueRerollModes.forEach(([mode, ja, en], i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost small';
     b.id = mode === 'fine' ? 'btnCueReroll' : 'btnCueReroll-' + mode;
@@ -1932,6 +2267,7 @@ function bind() {
     $('cueRollButtons').append(b);
   });
   document.addEventListener('keydown', e => {
+    if (editorUnavailable()) return;
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     const tag = (e.target && e.target.tagName) || '';
     const typing = /INPUT|TEXTAREA|SELECT/.test(tag) || e.target?.isContentEditable;
@@ -1968,19 +2304,34 @@ function bind() {
 /* song file -> beat analysis (file input) */
 let audioSeq = 0;
 async function loadAudioFile(f) {
+  if (!canSaveProject()) return false;
   const my = ++audioSeq;                      // only the latest choice may win (an earlier, slower analysis is dropped)
+  const ticket = captureAsyncProject();
+  const current = () => my === audioSeq && canApplyAsyncProject(ticket);
   $('audioName').textContent = '解析中…';
+  let a;
   try {
     pause();
-    const a = await J.analyzeAudio(f);
-    if (my !== audioSeq) return false;
-    pause(); AP.load(f, a.buffer); S.audio = a;
-    $('audioName').textContent = `${f.name}（${J.fmtTime(S.audio.duration)}・約${S.audio.bpm}BPM）`;
-    S.project.audioName = f.name;
-    S.project.timing.snap = true;
-    syncUI(); replan();
+    a = await J.analyzeAudio(f);
+    if (!current()) return false;
+    pause(); AP.load(f, a.buffer);
+  } catch (err) {
+    if (!current()) return false;
+    pause(); AP.clear(); $('audioName').textContent = '読み込めませんでした: ' + err.message; S.audio = null;
+    try { replan(); } catch (error) { console.error(error); }
+    return false;
+  }
+  S.audio = a;
+  $('audioName').textContent = `${f.name}（${J.fmtTime(S.audio.duration)}・約${S.audio.bpm}BPM）`;
+  S.project.audioName = f.name;
+  S.project.timing.snap = true;
+  try {
+    replanWithSync();
     return true;
-  } catch (err) { if (my !== audioSeq) return false; pause(); AP.clear(); $('audioName').textContent = '読み込めませんでした: ' + err.message; S.audio = null; replan(); return false; }
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
 }
 
 /* ---------------- かんたんモードの案内ツアー ---------------- */
@@ -2035,6 +2386,7 @@ function bindTour() {
   el.querySelector('.tour-skip').addEventListener('click', tourEnd);
   $('btnTour').addEventListener('click', tourStart);
   document.addEventListener('keydown', e => {
+    if (cueConnection.isBlocked()) return;
     if (TR.i < 0) return;
     if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); tourShow(TR.i + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); tourShow(TR.i - 1); }
@@ -2055,22 +2407,99 @@ function warnLegacyFonts() {
 }
 
 /* ---------------- boot ---------------- */
+let projectReadRequest = 0;
+async function handleProjectFileChange(event) {
+  const input = event.target;
+  const file = input.files?.[0];
+  if (!file) return;
+  const requestId = ++projectReadRequest;
+  let epoch = J.projectSessionEpoch;
+  const isCurrent = () => requestId === projectReadRequest && epoch === J.projectSessionEpoch;
+  try {
+    const content = await file.text();
+    if (!isCurrent()) return;
+    const parsed = JSON.parse(content);
+    const adopted = await adoptProject(() => mergeProject(parsed), () => {
+      epoch = ++J.projectSessionEpoch;
+      J.videoAnalysisProjectLoaded?.();
+      // プロジェクト固有の既存履歴だけを初期化する。
+      ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
+      fontKey = '';
+      syncUI(); replan(); commit(); updateEditBtns();
+    }, isCurrent);
+    if (!adopted || !isCurrent()) return;
+    warnLegacyFonts(); showProjectLoadNotice();
+  } catch (error) {
+    if (!isCurrent()) return;
+    showMsg('プロジェクトを読み込めませんでした');
+    setTimeout(() => { if (isCurrent()) showMsg(null); }, 2500);
+  } finally {
+    if (isCurrent()) input.value = '';
+  }
+}
+
 function boot() {
-  J.clearLegacyMediaCache?.();
-  S.project = loadLocal();
-  bind(); initVolume(); initPreviewSpeed(); initOmakaseThemes(); syncUI(); syncLoopBtn(); replan();
+  if (editorPhase !== 'starting') return;
+  finishEditorInitialization(() => {
+    J.clearLegacyMediaCache?.();
+    cueConnection.adopt(loadLocal(), bootEditor);
+  });
+}
+
+function finishEditorInitialization(initialize) {
+  editorPhase = 'initializing';
+  try {
+    initialize();
+    if (!cueConnection.isReady()) throw new Error('Editor plan unavailable');
+    editorPhase = 'ready';
+    autosave();
+    if (!editorFrameStarted) {
+      requestAnimationFrame(tick);
+      editorFrameStarted = true;
+    }
+    setPlanFailureUi(false);
+    return true;
+  } catch (error) {
+    editorPhase = editorBindings === 'done' ? 'retryable' : 'stopped';
+    setPlanFailureUi(true);
+    const notice = planFailureUi.notice;
+    notice.textContent = J.layerText('エディターの初期化に失敗しました。', 'Editor initialization failed.');
+    const retryable = editorPhase === 'retryable';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = retryable ? J.layerText('初期化を再試行', 'Retry initialization') : J.layerText('ページを再読み込み', 'Reload page');
+    button.addEventListener('click', retryable ? retryEditorInitialization : () => window.location.reload());
+    notice.append(' ', button);
+    console.error(error);
+    return false;
+  }
+}
+
+function retryEditorInitialization() {
+  if (editorPhase !== 'retryable') return false;
+  return finishEditorInitialization(() => cueConnection.adopt(S.project, bootEditor));
+}
+
+function bootEditor() {
+  // 一部だけ登録できた場合は、同じDOMへ再登録せずページの再読込を要求する。
+  if (editorBindings === 'new') {
+    bind(); initVolume(); initPreviewSpeed(); initOmakaseThemes(); bindTour();
+    editorBindings = 'done';
+  }
+  syncUI(); syncLoopBtn(); replan();
   warnLegacyFonts();
   // first visit on a phone: スマホ mode
   let mode = window.matchMedia && window.matchMedia('(max-width: 760px)').matches ? 'mobile' : 'pro';
   try { mode = localStorage.getItem('jizura.mode') || mode; } catch (e) {}
   setMode(mode); commit();
-  bindTour();
   let seen = false; try { seen = localStorage.getItem('jizura.tourDone') === '1'; } catch (e) {}
-  if (!J.layerApp && !seen && S.mode === 'easy') setTimeout(tourStart, 600);   // first visit: show the tour once
+  if (!J.layerApp && !seen && S.mode === 'easy') {
+    const ticket = cueConnection.capture();
+    setTimeout(() => { if (sameProject(ticket) && !editorUnavailable()) tourStart(); }, 600);
+  }
   // open on a representative frame (end of the first cut's entrance)
   const c0 = S.plan.cuts.find(c => c.line >= 0);
   if (c0) seek(c0.start + Math.min(c0.dur * 0.6, c0.inDur + 0.25));
-  requestAnimationFrame(tick);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
@@ -2086,15 +2515,26 @@ function balladReroll(targetKey) {
 
 J.ui = S;
 // Shared editor hooks used by the layer interface
-J.uiApi = { balladReroll, balladRemember: remember, toast, replan, syncUI, syncOmakaseThemes, pause, play, seek, flushSave, loadAudioFile, restartPreview, exportRange, exportRangeLines, pushEdit, edGo, startTap, stopTap,
+J.uiApi = { balladReroll, balladRemember: remember, toast,
+  replan: () => { if (!editorUnavailable()) replan(); },
+  syncUI, syncOmakaseThemes, pause, play,
+  seek: (...args) => { if (!editorUnavailable()) seek(...args); },
+  flushSave, loadAudioFile, restartPreview, exportRange, exportRangeLines, pushEdit, edGo, startTap, stopTap,
   audioLike, cueRerollTarget, resetAll,
-  restoreProject(project) {
+  cueSelectionSnapshot: () => editorUnavailable() ? null : cueConnection.snapshot(),
+  selectEditCue: (...args) => !editorUnavailable() && cueConnection.selectCue(...args),
+  captureAsyncProject, canApplyAsyncProject,
+  async restoreProject(project) {
     if (S.exporting) return;
-    if (S.tap) stopTap(); pause(); J.projectSessionEpoch++;
-    S.project = mergeProject(project); ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
-    J.videoAnalysisProjectLoaded?.();
-    fontKey = ''; syncUI(); replan(); commit(); updateEditBtns(); flushSave();
-    seek(J.firstCuePreviewTime(S.plan));
+    const epoch = J.projectSessionEpoch, requestId = ++projectReadRequest;
+    const isCurrent = () => epoch === J.projectSessionEpoch && requestId === projectReadRequest && !S.exporting;
+    return adoptProject(() => mergeProject(project), () => {
+      J.projectSessionEpoch++;
+      ED.undo = []; ED.redo = []; H.list = []; H.i = -1;
+      J.videoAnalysisProjectLoaded?.();
+      fontKey = ''; syncUI(); replan(); commit(); updateEditBtns();
+      seek(J.firstCuePreviewTime(S.plan));
+    }, isCurrent);
   },
   applyMotionProject(project, index, resume) {
     if (S.exporting) return;

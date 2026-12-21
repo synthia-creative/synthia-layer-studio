@@ -140,17 +140,21 @@
         file.accept = 'image/*,video/*';
         mediaLabel.append(file);
         root.append(mediaLabel, status);
+        let mediaRequest = 0;
         file.addEventListener('change', async () => {
             const l = J.ui.project.studio.layers.find(l => l.id === active), f = file.files?.[0], project = J.ui.project, epoch = J.projectSessionEpoch;
             if (!l || !f || !['Image', 'Video'].includes(l.type))
                 return;
+            const request = ++mediaRequest, ticket = J.uiApi.captureAsyncProject();
+            const current = () => request === mediaRequest && J.uiApi.canApplyAsyncProject(ticket) &&
+                epoch === J.projectSessionEpoch && project === J.ui.project && project.studio.layers.includes(l);
             try {
                 const m = await J.loadLayerMedia(f, l.type === 'Video');
                 if (m.video !== (l.type === 'Video')) {
                     m.dispose();
                     throw new Error('Media type does not match layer');
                 }
-                if (epoch !== J.projectSessionEpoch || project !== J.ui.project || J.ui.exporting || J.layerSession.busy) {
+                if (!current() || J.ui.exporting || J.layerSession.busy) {
                     m.dispose();
                     return;
                 }
@@ -163,10 +167,10 @@
                 J.studioChanged();
             }
             catch (e) {
-                status.textContent = e.message;
+                if (current()) status.textContent = e.message;
             }
             finally {
-                file.value = '';
+                if (request === mediaRequest) file.value = '';
             }
         });
         for (const [id, ja, en, delta] of [['studioLayerDown', '下へ', 'Down', -1], ['studioLayerUp', '上へ', 'Up', 1]])
