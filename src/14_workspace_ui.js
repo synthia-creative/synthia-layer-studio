@@ -215,7 +215,7 @@ function bootWorkspace() {
     exportAction('layerExportFront', tr('フロントのみ MP4', 'Front-only MP4'), 'layerStatus'),
     button(tr('透過PNG連番（ZIP）', 'Transparent PNG sequence (ZIP)'), () => J.exportLayerPNG())
   );
-  output.append(launchDialog('simpleSettingsOpen', 'simpleSettingsDlg', tr('完成MP4の長さと音声', 'Completed MP4 duration & audio')));
+  output.append(launchDialog('simpleSettingsOpen', 'simpleSettingsDlg', tr('MP4・PNGの長さ設定', 'MP4 / PNG duration settings')));
 
   const editAtPlayhead = button(tr('再生位置の字幕を編集', 'Edit subtitle at playhead'), () => {
     const view = J.uiApi.cueSelectionSnapshot();

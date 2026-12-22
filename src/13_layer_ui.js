@@ -291,11 +291,15 @@ function exportVideo(simple, frontOnly = false) {
     return result.files;
   }, tr('MP4を生成しました。保存先に見当たらない場合は、下の保存リンクをタップしてください。', 'MP4 is ready. If it did not download, tap a save link below.'));
 }
-J.exportLayerPNG = () => runExport(() => true, async ({ onProgress, ...args }) => {
+J.exportLayerPNG = () => runExport(() => {
+  if (simpleInvalidDraft) throw new Error(invalidExportDuration());
+  return true;
+}, async ({ onProgress, ...args }) => {
   const blob = await J.exportStudioPNG({ ...args, onProgress: (p, m) => onProgress(p, tr('透過PNGを生成中 ', 'Rendering transparent PNG ') + m) });
   return [{ filename: J.studioOutputName(args.project) + '_lyrics_png.zip', blob }];
 }, tr('透過PNG ZIPを生成しました。保存先に見当たらない場合は、下の保存リンクをタップしてください。', 'Transparent PNG ZIP is ready. If it did not download, tap the save link below.'));
 let simpleProject = null, simpleInvalidDraft = false, simpleMaterials = null;
+const invalidExportDuration = () => tr('出力時間を正しく入力してください。', 'Enter a valid duration.');
 function syncSimpleExportUI() {
   if (!$('simpleExport') || session.busy) return;
   const project = J.ui.project, input = $('simpleDuration');
@@ -317,7 +321,7 @@ function syncSimpleExportUI() {
   J.syncSimpleTitleUI?.(projectChanged);
   let span, reason = '';
   try {
-    if (simpleInvalidDraft) throw new Error(tr('出力時間を正しく入力してください。', 'Enter a valid duration.'));
+    if (simpleInvalidDraft) throw new Error(invalidExportDuration());
     span = J.simpleExportSpan(settings.duration, project.fps, J.uiApi.exportRange());
     const titleError = J.simpleTitleDraftError?.() || J.simpleTitleError(settings.title);
     if (titleError) throw new Error(titleError);
@@ -341,7 +345,7 @@ function simpleExportControls(panel) {
   const controls = el('div', null, 'simple-export-controls');
   const label = el('label', tr('出力時間（秒）', 'Duration (seconds)')), input = el('input');
   input.id = 'simpleDuration'; input.type = 'number'; input.min = '0.001'; input.max = '86400'; input.step = 'any'; input.required = true;
-  input.setAttribute('aria-label', tr('簡易動画の出力時間（秒）', 'Simple video duration (seconds)'));
+  input.setAttribute('aria-label', tr('完成MP4・透過PNGの出力時間（秒）', 'Completed MP4 and transparent PNG duration (seconds)'));
   input.addEventListener('input', () => {
     const value = input.valueAsNumber;
     simpleInvalidDraft = !Number.isFinite(value) || value <= 0 || value > 86400;

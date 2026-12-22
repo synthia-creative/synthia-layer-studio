@@ -34,8 +34,8 @@ J.syncSimpleTitleUI = changed => {
 J.mountSimpleSettings = (panel, outputControls) => {
   const open = el('button', tr('簡易動画設定…', 'Simple video settings…')); open.id = 'simpleSettingsOpen'; open.type = 'button'; panel.append(open);
   dialog = el('dialog', null, 'simple-settings-dialog'); dialog.id = 'simpleSettingsDlg'; dialog.setAttribute('aria-labelledby', 'simpleSettingsHeading');
-  const head = el('h2', tr('簡易動画設定', 'Simple video settings')); head.id = 'simpleSettingsHeading';
-  dialog.append(head, el('p', tr('変更はその場で反映・保存されます。タイトルは背景付きプレビューと簡易MP4にだけ表示します。', 'Changes apply and save immediately. Titles appear only in background-composite previews and simple MP4 exports.'), 'note'));
+  const head = el('h2', tr('完成MP4・透過PNGの設定', 'Completed MP4 and transparent PNG settings')); head.id = 'simpleSettingsHeading';
+  dialog.append(head, el('p', tr('出力時間は完成MP4と透過PNGに共通です。音声とタイトルは完成MP4に適用されます。', 'Duration applies to completed MP4 and transparent PNG. Audio and title apply to completed MP4.'), 'note'));
   const layout = el('div', null, 'simple-settings-layout'), controls = el('div', null, 'simple-settings-fields');
   controls.append(outputControls);
   const grid = el('div', null, 'simple-title-grid'); controls.append(grid);
