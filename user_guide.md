@@ -12,11 +12,13 @@ SRTと音源を読み込み、曲の雰囲気・強さ、EQ／波形／映像エ
 
 [Instrumental FXの詳細操作](docs/INSTRUMENTAL_FX.html)には、区間の編集・分割・結合、再検出と手動調整の保護、6種類の固有設定、再生成、人物回避と未解析フォールバック、書き出し、トラブル対処を掲載しています。完成／簡易MP4は間奏FXを含み、字幕フロント／マット・透過歌詞PNGは含みません。
 
-JIZURA Layer Studio は、歌詞や字幕に動き・文字組み・図形・装飾を付けるブラウザアプリです。別の映像に重ねる **無音のフロント／マットMP4ペア** と、背景画像・動画や音源まで合成した **簡易動画MP4** を作れます。hakoniwa氏のJIZURAの演出エンジンを基に、SRT編集、フィラー、字幕単位ガチャ、テーマ指定、スペアナ生成・合成、二値／半透明のレイヤー出力を備えています。
+SYNTHIA Layer Studioは、歌詞や字幕に動き・文字組み・図形・装飾を付けるブラウザアプリです。別の映像に重ねる **無音のフロント／マットMP4ペア** と、背景画像・動画や音源まで合成した **簡易動画MP4** を作れます。SRT編集、フィラー、字幕単位ガチャ、テーマ指定、スペアナ生成・合成、二値／半透明のレイヤー出力に対応しています。
 
-[アプリを開く](https://cityedge.github.io/jizura_layer_studio/) · [README](README.md) · [English manual](user_guide.en.md) · [公開者向け手順](docs/PUBLISHING.md)
+本アプリは、hakoniwa氏の「JIZURA」をベースに開発しています。 [JIZURA](https://github.com/852wa/JIZURA)
 
-このマニュアルはv1.5.0の画面と動作を対象とします。元のJIZURAにあっても、この派生版で提供していない機能は操作手順に含めていません。
+[アプリを開く](https://synthia-creative.github.io/synthia-layer-studio/) · [README](README.md) · [English manual](user_guide.en.md) · [公開者向け手順](docs/PUBLISHING.md)
+
+このマニュアルはv1.5.0の画面と動作を対象とします。SYNTHIA Layer Studioで使える機能の操作手順を掲載しています。
 
 ## 演出全体を編集する（Group Transform）
 
@@ -89,7 +91,7 @@ JIZURA Layer Studio は、歌詞や字幕に動き・文字組み・図形・装
 
 ### 公開サイトで使う
 
-[公開アプリ](https://cityedge.github.io/jizura_layer_studio/)をPC版ChromeまたはEdgeで開きます。インストールは不要です。動画の書き出しにはブラウザのWebCodecsと対応する映像エンコーダーが必要で、利用できるかどうかはブラウザ・OSに依存します。
+[公開アプリ](https://synthia-creative.github.io/synthia-layer-studio/)をPC版ChromeまたはEdgeで開きます。インストールは不要です。動画の書き出しにはブラウザのWebCodecsと対応する映像エンコーダーが必要で、利用できるかどうかはブラウザ・OSに依存します。
 
 ### ZIP版で使う
 
@@ -225,7 +227,7 @@ SRT読み込み済みの状態から直接入力へ戻すときは、必要な�
 | `#` で始まる行 | コメントとして無視 |
 | `[間奏 8]` | 8秒の歌詞なし区間。秒数省略時は4秒 |
 
-本派生版では、原版の独立した間奏カードは描画対象から外しています。`[間奏 8]` は時間を空ける用途に使えますが、原版の背景・装飾だけの映像を期待する指定ではありません。動く文字で間奏を埋めるには、SRTからのフィラー生成を使ってください。
+SYNTHIA Layer Studioでは、原版の独立した間奏カードは描画対象から外しています。`[間奏 8]` は時間を空ける用途に使えますが、原版の背景・装飾だけの映像を期待する指定ではありません。動く文字で間奏を埋めるには、SRTからのフィラー生成を使ってください。
 
 SRT本文中の `/`、`*`、`|`、`!` は通常の文字として扱います。この表の制御記法とは別です。SRTの `[timestamp]` は、後述の時刻表示用タグとして扱います。
 
@@ -780,7 +782,7 @@ SRTでは、同じパート内で前の終了と次の開始が一致する字�
 
 ### 素材を作るツール
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)は、cityedgeが開発したスペアナ動画制作ツールです。より細かく作り込んだスペアナ素材を「外部動画」として読み込むときに使えます。
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)で外部スペアナ動画を用意できます。
 
 ### 読み込みと自動合成
 
@@ -1222,7 +1224,7 @@ SRTを読み込んでいるか、オンの種類に1以上の重みがあるか�
 | `vendor/` | ライブラリとライセンス・ソース配布物 |
 | `LICENSE`・`THIRD_PARTY_NOTICES.md` | 本体と第三者コードのライセンス情報 |
 
-本アプリはhakoniwa氏のJIZURAを基にcityedgeが改変した非公式派生版です。原版と派生版のコードはMITライセンス、同梱ライブラリには別のライセンスがあります。詳細は同梱ファイルとアプリ内「利用について」を確認してください。
+著作権表示、ライセンス本文、第三者ライセンスは [LICENSE](LICENSE) と [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) で確認できます。 アプリ内の「利用について」からも確認できます。
 
 出力動画に本アプリのMIT表示を付ける必要はありません。使用する歌詞・音楽・画像・動画・フォントの権利や利用条件は個別に確認してください。
 

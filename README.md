@@ -8,12 +8,13 @@ v1.10.0のInstrumental FX Engine v2.0は、実音声に反応するEQ・波形�
 
 v1.9.0に「Instrumental FX Engine v1.0」を追加しました。歌詞のない前奏・間奏・アウトロを検出し、6種類の自動／手動FXを独立編集できます。初期OFF、既存の歌詞・保存・Undoと共存。完成MP4に反映します。[操作ガイド](docs/INSTRUMENTAL_FX.html) · [詳細仕様](docs/INSTRUMENTAL_FX.md)。字幕専用フロント／マット・透過PNGはFXを除外します。
 
-## Credits
+## クレジット
 
-SYNTHIA Layer Studio is based on [JIZURA by hakoniwa](https://github.com/852wa/JIZURA) and [JIZURA Layer Studio modifications by cityedge](https://github.com/cityedge/jizura_layer_studio).
-The original authors do not maintain SYNTHIA. Their copyright notices and the MIT License are retained.
-Mediabunny retains MPL-2.0; its license and unchanged source distribution remain in `vendor/`.
-See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+本アプリは、hakoniwa氏の「JIZURA」をベースに開発しています。
+
+[JIZURA](https://github.com/852wa/JIZURA)
+
+著作権表示、ライセンス本文、第三者ライセンスは [LICENSE](LICENSE) と [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) で確認できます。
 
 ## Web App
 
@@ -61,8 +62,6 @@ SRT読み込み後の「字幕」欄でパート区切りを手動編集でき�
 
 補助機能として、静止画／動画背景・スペアナ・字幕と任意の音源を1本にまとめる[簡易動画出力](user_guide.md#簡易動画を書き出す)も利用できます。
 
-本アプリは、**hakoniwa氏の[JIZURA](https://github.com/852wa/JIZURA)** を基に、cityedgeが字幕レイヤー制作向けに改変した非公式派生版です。原版の作者が本派生版の開発・保守を担当するものではありません。原版の演出エンジンとコミュニティによる翻訳に感謝します。
-
 SRT編集欄の「先頭に字幕を追加」「この後に追加」「削除」で通常字幕を個別に増減でき、Ctrl+Zで戻せます。空欄はスロットを残して描画なし。全角スペースは有効な本文で、半角スペースで区分できます。時刻が不正な間は出力を停止し、修正するとエラーは消えます。
 
 ## はじめに
@@ -87,7 +86,7 @@ SRT読み込み後の「フィラーを追加…」から、前奏・間奏・�
 
 アプリ内でも、読み込んだ音源から64本のバーを生成できます。「スペアナの入力」で「音源から生成」を選び、感度・拍動・戻る速さと上下の色を調整します。色は最大高さを基準とする固定グラデーションです。プレビュー・ペア出力・簡易動画出力で同じ動きを使います。詳しくは[内蔵スペアナ](user_guide.md#音源から生成する)をご覧ください。
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)は、cityedgeが開発した、本アプリに読み込むスペアナ動画を作るツールです。スペアナ素材を用意するときにご利用ください。
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)で外部スペアナ動画を用意できます。
 
 ## 主な機能
 
@@ -95,7 +94,7 @@ PC画面では中央ペイン全体を縦スクロールし、スクロールバ
 
 簡易動画出力は静止画・動画背景に対応します。[前のカットを残すつなぎ](user_guide.md#前の字幕を残すつなぎ)や、背景素材を見せるための[透明度調整](user_guide.md#透明度と背景色の不透明度)も利用できます。バージョンごとの変更は[更新履歴](CHANGELOG.md)をご覧ください。
 
-元JIZURAの演出機能と、本派生版のレイヤー制作機能を組み合わせて使えます。操作手順・各設定の効果・制限は[ユーザーマニュアル](user_guide.md)で説明しています。
+字幕演出とレイヤー制作機能を組み合わせて使えます。操作手順・各設定の効果・制限は[ユーザーマニュアル](user_guide.md)で説明しています。
 
 | やりたいこと | 機能と詳しい説明 |
 |---|---|
@@ -166,7 +165,7 @@ layer.13 / layer.14から更新する場合は、配布フォルダの`DELETE_FR
 
 ## 権利とライセンス
 
-原版と本派生版のアプリコードは[MIT License](LICENSE)です。同梱のMediabunnyはMPL-2.0で、ライセンスと未改変のソース配布物を`vendor/`に収録しています。原版の著作権表示を維持し、改変部分の表示を追加しています。再配布時も著作権表示とライセンス本文を残してください。[第三者ライセンス](THIRD_PARTY_NOTICES.md)も参照してください。
+SYNTHIA Layer Studioのアプリコードは[MIT License](LICENSE)です。同梱のMediabunnyはMPL-2.0で、ライセンスと未改変のソース配布物を`vendor/`に収録しています。原版の著作権表示を維持し、改変部分の表示を追加しています。再配布時も著作権表示とライセンス本文を残してください。[第三者ライセンス](THIRD_PARTY_NOTICES.md)も参照してください。
 
 出力動画に本アプリのMITライセンス表示を付ける必要はありません。使用する歌詞・音楽・画像・動画・フォント等の権利と利用条件は、それぞれ確認してください。ソフトウェアは無保証です。
 

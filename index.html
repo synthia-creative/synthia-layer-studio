@@ -1183,12 +1183,11 @@ body:has(.synthia-workspace) {
   <form method="dialog">
     <h2 id="termsTitle" tabindex="-1">利用について</h2>
     <div class="terms-main"><p class="terms-big">SYNTHIA Layer Studio</p><p>SYNTHIA · v1.11.0</p></div>
-    <p>SYNTHIA Layer Studioは、hakoniwa氏の「JIZURA」、およびcityedge氏による「JIZURA Layer Studio」を基にカスタマイズした独立した派生アプリです。元作者は本アプリの開発・保守を担当していません。元プロジェクトと第三者ライブラリの著作権・ライセンスは各権利者に帰属します。</p>
+    <p>本アプリは、hakoniwa氏の「JIZURA」をベースに開発しています。</p>
     <p><a href="https://github.com/852wa/JIZURA" target="_blank" rel="noopener">原版 JIZURA — hakoniwa</a></p>
-    <p><a href="https://github.com/cityedge/jizura_layer_studio" target="_blank" rel="noopener">JIZURA Layer Studio — cityedge</a></p>
     <p>出力動画を利用するために、本アプリのMITライセンス表示を動画へ付ける必要はありません。歌詞・音楽・画像・動画・フォントなど、使用する素材の権利と利用条件は個別に確認してください。</p>
     <p class="muted terms-note">選択した素材はブラウザ内で処理し、アプリからサーバーへ送信しません。設定と字幕はブラウザの保存領域に自動保存します。フォント取得時にはGoogle Fontsへ接続します。素材ファイルはプロジェクトJSONに含みません。</p>
-    <p>原版と本派生版はMITライセンスです。無保証で提供します。</p>
+    <p>SYNTHIA Layer StudioのアプリコードはMITライセンスで提供します。</p>
     <details class="terms-oss"><summary>アプリのライセンス全文</summary><pre class="license-text">MIT License
 
 Copyright (c) 2026 hakoniwa
@@ -1211,7 +1210,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-</pre></details>
+</pre>
+    <p><span class="muted">Original © 2026 hakoniwa<br>Modifications © 2026 cityedge · MIT</span></p>
+    <p><a href="https://github.com/cityedge/jizura_layer_studio" target="_blank" rel="noopener">JIZURA Layer Studio — cityedge</a></p>
+    </details>
     <details class="terms-oss"><summary>使用しているオープンソース</summary><pre class="license-text"># Third-party notices
 
 ## MediaPipe Tasks Vision 0.10.21 and fixed vision models (bundled, Apache-2.0)
@@ -1685,13 +1687,14 @@ Exhibit B - &quot;Incompatible With Secondary Licenses&quot; Notice
   defined by the Mozilla Public License, v. 2.0.
 </pre></details>
     <p><button type="button" class="guide-open">利用ガイド</button></p>
-    <div class="terms-foot"><span class="muted">Original © 2026 hakoniwa<br>Modifications © 2026 cityedge · MIT</span><button value="close" class="primary" autofocus>閉じる</button></div>
+    <div class="terms-foot"><span aria-hidden="true"></span><button value="close" class="primary" autofocus>閉じる</button></div>
   </form>
 </dialog>
 
 <dialog id="guideDlg" class="terms publication-dialog" aria-labelledby="guideTitle">
   <form method="dialog">
     <h2 id="guideTitle" tabindex="-1">SYNTHIA Layer Studio 利用ガイド</h2>
+    <p>本アプリは、hakoniwa氏の「JIZURA」をベースに開発しています。 <a href="https://github.com/852wa/JIZURA" target="_blank" rel="noopener noreferrer">JIZURA</a></p>
     <p>字幕の演出を作り、背景・音源付きの動画、または編集ソフトで重ねるフロント／マット動画として保存できます。</p>
     <p><a class="full-manual" href="user_guide.md" target="_blank" rel="noopener">v1.11.0 詳細ユーザーマニュアル（Markdown）</a>には、各設定・合成手順・保存データを詳しく掲載しています。</p>
     <h3>歌詞のない時間を演出する（Instrumental FX）</h3>

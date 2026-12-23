@@ -9,7 +9,7 @@ Reference revision: `4053ec363ff389318b6967bf59ced11a0374feaa` (v1.5.0). History
 ## Branding
 
 製品名は SYNTHIA Layer Studio、短縮名とヘッダーは SYNTHIA、簡易マークとfaviconは S。
-title・description・OGP・日英ガイド・Aboutの製品名を更新。Creditsではhakoniwa氏のJIZURAとcityedge氏のJIZURA Layer Studioへリンクしています。
+title・description・OGP・日英ガイド・Aboutの製品名を更新。利用者向けのクレジットからhakoniwa氏のJIZURAへリンクし、参考元の開発経緯と著作権表示はライセンス情報に掲載しています。
 画面構造・配色・描画・動画処理は参考元を維持しています。
 
 ## Source Files Changed

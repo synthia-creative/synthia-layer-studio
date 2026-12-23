@@ -1,4 +1,4 @@
-# 利用ガイド — JIZURA Layer Studio
+# 利用ガイド — SYNTHIA Layer Studio
 
 [English](LAYER_WORKFLOW.en.md) · [README](../README.md)
 
@@ -60,7 +60,7 @@ SRT読み込み後、「フィラーを追加…」を押すと設定ダイア�
 
 「スペアナの入力」で「なし／音源から生成／外部動画」を切り替えます。音源を読み込んで「音源から生成」を選ぶと64本のバーを表示でき、感度・拍動・戻る速さ・上下の色を調整できます。グラデーションは最大高さに固定され、低いバーには下端付近の色だけが見えます。解析結果はプレビュー・シーク・MP4出力で共通です。配置は外部動画と共通で、以下のファイル読み込みは「外部動画」選択時に使います。詳細は[内蔵スペアナ](../user_guide.md#音源から生成する)をご覧ください。
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)は、cityedgeが開発した、本アプリに読み込むスペアナ動画を作るツールです。
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker)で外部スペアナ動画を用意できます。
 
 フロント動画を読み込むと自動的に合成します。合成のチェックボックスはありません。合成しない場合はフロント動画の「解除」を押してください。字幕が手前、0秒から同期し、素材の終了後は空白です。
 

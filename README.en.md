@@ -10,10 +10,11 @@ v1.9.0 adds Instrumental FX Engine v1.0: detect lyric-free intro/interlude/outro
 
 ## Credits
 
-SYNTHIA Layer Studio is based on [JIZURA by hakoniwa](https://github.com/852wa/JIZURA) and [JIZURA Layer Studio modifications by cityedge](https://github.com/cityedge/jizura_layer_studio).
-The original authors do not maintain SYNTHIA. Their copyright notices and the MIT License are retained.
-Mediabunny retains MPL-2.0; its license and unchanged source distribution remain in `vendor/`.
-See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+This application is based on JIZURA by hakoniwa.
+
+[JIZURA](https://github.com/852wa/JIZURA)
+
+See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for copyright and licensing information.
 
 ## Web App
 
@@ -58,8 +59,6 @@ Create a subtitle front on black and a binary or grayscale matte as two synchron
 
 An optional [simple video export](user_guide.en.md#exporting-a-simple-video) combines an image or video background, spectrum, subtitles and optional audio into one MP4.
 
-This is an **unofficial derivative of [JIZURA by hakoniwa](https://github.com/852wa/JIZURA)**, adapted by cityedge for subtitle layer production. The original author does not maintain this edition. Thanks to the original effect engine and community translations.
-
 Use Add subtitle at start, Add after and Delete in the SRT editor to add/remove normal cues; Ctrl+Z undoes changes. Empty text keeps a silent slot. Ideographic spaces are valid text; ASCII spaces separate groups. Invalid times block export until corrected.
 
 ## Quick start
@@ -82,7 +81,7 @@ The built-in spectrum scans the whole song to choose a frequency range including
 
 The app can also generate 64 bars from the loaded song. Choose **Generate from audio** under Spectrum source, then adjust sensitivity, pulse strength, return time and top/bottom colors. The gradient is fixed to the maximum height. Preview, pair export and simple export share the same motion. See [Built-in spectrum](user_guide.en.md#generating-from-audio).
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker) is a tool developed by cityedge for creating spectrum videos to import into this app. Use it to prepare your spectrum footage.
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker) can create external spectrum footage.
 
 ## Features
 
@@ -151,7 +150,7 @@ Source lives in `src/`; UI, translations and notices in `app/`; the MP4 library 
 
 ## Rights
 
-The original and derivative are [MIT licensed](LICENSE). Preserve original copyright and license text when redistributing. See [third-party notices](THIRD_PARTY_NOTICES.md).
+The application code is [MIT licensed](LICENSE). Preserve original copyright and license text when redistributing. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Exported videos do not require an application MIT credit. Check the rights and terms of your lyrics, music, images, videos, fonts and other material separately. The software is provided without warranty.
 

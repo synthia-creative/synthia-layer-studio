@@ -12,9 +12,11 @@ Open advanced settings retains every original control; Easy returns without chan
 
 [Detailed Instrumental FX guide](docs/INSTRUMENTAL_FX.en.html) covers section editing/splitting/merging, safe re-detection, six FX types, regeneration, people avoidance and fallback, exporting and troubleshooting. Completed/simple MP4 includes FX; lyric-only front/matte and transparent PNG excludes them.
 
-JIZURA Layer Studio animates lyrics and subtitles with typography, motion, graphics and ornaments. Create a **silent front/matte MP4 pair** for external compositing, or a **simple MP4 video** with an image/video background and optional audio already combined. Built on JIZURA's effects engine, it provides SRT editing, fillers, cue-level draws, themes, generated/external spectra and binary or translucent layer output.
+SYNTHIA Layer Studio animates lyrics and subtitles with typography, motion, graphics and ornaments. Create a **silent front/matte MP4 pair** for external compositing, or a **simple MP4 video** with an image/video background and optional audio already combined. SYNTHIA Layer Studio provides SRT editing, fillers, cue-level draws, themes, generated/external spectra and binary or translucent layer output.
 
-[Open app](https://cityedge.github.io/jizura_layer_studio/en/) · [README](README.en.md) · [日本語マニュアル](user_guide.md) · [Publishing instructions](docs/PUBLISHING.en.md)
+This application is based on JIZURA by hakoniwa. [JIZURA](https://github.com/852wa/JIZURA)
+
+[Open app](https://synthia-creative.github.io/synthia-layer-studio/en/) · [README](README.en.md) · [日本語マニュアル](user_guide.md) · [Publishing instructions](docs/PUBLISHING.en.md)
 
 This manual describes the retained features of v1.5.0. Features removed from the original JIZURA are not presented as available operations.
 
@@ -89,7 +91,7 @@ The primary front/matte pair excludes background and audio for external editing.
 
 ### Hosted version
 
-Open the [English app](https://cityedge.github.io/jizura_layer_studio/en/) in desktop Chrome or Edge. No installation is required. MP4 export needs WebCodecs and a supported video encoder; availability depends on browser and OS.
+Open the [English app](https://synthia-creative.github.io/synthia-layer-studio/en/) in desktop Chrome or Edge. No installation is required. MP4 export needs WebCodecs and a supported video encoder; availability depends on browser and OS.
 
 ### ZIP version
 
@@ -711,7 +713,7 @@ JSON stores source mode, colors, motion and placement, not audio or analysis dat
 
 ### Prepare footage
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker), developed by cityedge, creates more extensively configurable spectrum footage to import using External video.
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker) can create external spectrum footage.
 
 ### Automatic compositing
 
@@ -1090,7 +1092,7 @@ Increase pre/post gaps, choose longer fillers to reduce their count, and reduce 
 | `vendor/` | Libraries, notices and source distribution |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | License information |
 
-This is an unofficial cityedge derivative of JIZURA by hakoniwa. The original and derivative application code use MIT; bundled libraries have their own terms. Consult the included notices and About dialog.
+See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for copyright and licensing information. These notices are also available in About / rights.
 
 You do not need to attach this app's MIT notice to exported videos. Check the rights and usage terms of your lyrics, music, images, footage and fonts separately.
 

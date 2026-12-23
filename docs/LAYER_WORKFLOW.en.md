@@ -1,4 +1,4 @@
-# User guide — JIZURA Layer Studio
+# User guide — SYNTHIA Layer Studio
 
 This is the short workflow for v1.5.0. See the [detailed user manual](../user_guide.en.md) for retained JIZURA features, including fonts, colors, techniques, locks and individual cut editing.
 
@@ -58,7 +58,7 @@ Existing fillers are excluded from all gap and reference calculations. Settings 
 
 Choose None, Generate from audio or External video under Spectrum source. Load a song and select Generate from audio for 64 bars with sensitivity, pulse strength, return time and top/bottom color controls. The gradient is fixed to the maximum height, so short bars show only lower colors. Preview, seeking and MP4 export share the analyzed motion. Placement is shared with external footage; file-import instructions below apply to External video. See [Built-in spectrum](../user_guide.en.md#generating-from-audio).
 
-[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker) is a tool developed by cityedge for creating spectrum videos to import into this app.
+[Audio Spectrum Overlay Maker](https://github.com/cityedge/audio-spectrum-overlay-maker) can create external spectrum footage.
 
 Import a front video to composite automatically; clear the front to stop compositing. There is no compositing checkbox. Its matte is optional. Select both together to match `speana_sample.mp4` with `speana_sample_matte_dark.mp4`. The app cannot discover unselected sibling files and has no folder picker.
 

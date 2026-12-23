@@ -1183,12 +1183,11 @@ body:has(.synthia-workspace) {
   <form method="dialog">
     <h2 id="termsTitle" tabindex="-1">About / rights</h2>
     <div class="terms-main"><p class="terms-big">SYNTHIA Layer Studio</p><p>SYNTHIA · v1.11.0</p></div>
-    <p>SYNTHIA Layer Studio is an independent customized derivative based on JIZURA by hakoniwa and JIZURA Layer Studio modifications by cityedge. The original authors do not maintain this edition. Original and third-party copyrights and licenses remain with their respective owners.</p>
+    <p>This application is based on JIZURA by hakoniwa.</p>
     <p><a href="https://github.com/852wa/JIZURA" target="_blank" rel="noopener">Original JIZURA — hakoniwa</a></p>
-    <p><a href="https://github.com/cityedge/jizura_layer_studio" target="_blank" rel="noopener">JIZURA Layer Studio — cityedge</a></p>
     <p>You do not need to place this app’s MIT license notice in exported videos. Check the rights and terms of the lyrics, music, images, videos, fonts and other material you use.</p>
     <p class="muted terms-note">Selected media is processed in your browser and is not uploaded by the app. Settings and subtitles are autosaved in browser storage. Font loading connects to Google Fonts. Media files are not embedded in project JSON.</p>
-    <p>The original and this derivative are MIT licensed and provided without warranty.</p>
+    <p>The SYNTHIA Layer Studio application code is provided under the MIT License.</p>
     <details class="terms-oss"><summary>Full application license</summary><pre class="license-text">MIT License
 
 Copyright (c) 2026 hakoniwa
@@ -1211,7 +1210,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-</pre></details>
+</pre>
+    <p><span class="muted">Original © 2026 hakoniwa<br>Modifications © 2026 cityedge · MIT</span></p>
+    <p><a href="https://github.com/cityedge/jizura_layer_studio" target="_blank" rel="noopener">JIZURA Layer Studio — cityedge</a></p>
+    </details>
     <details class="terms-oss"><summary>Third-party software and fonts</summary><pre class="license-text"># Third-party notices
 
 ## MediaPipe Tasks Vision 0.10.21 and fixed vision models (bundled, Apache-2.0)
@@ -1685,15 +1687,16 @@ Exhibit B - &quot;Incompatible With Secondary Licenses&quot; Notice
   defined by the Mozilla Public License, v. 2.0.
 </pre></details>
     <p><button type="button" class="guide-open">User guide</button></p>
-    <div class="terms-foot"><span class="muted">Original © 2026 hakoniwa<br>Modifications © 2026 cityedge · MIT</span><button value="close" class="primary" autofocus>Close</button></div>
+    <div class="terms-foot"><span aria-hidden="true"></span><button value="close" class="primary" autofocus>Close</button></div>
   </form>
 </dialog>
 
 <dialog id="guideDlg" class="terms publication-dialog" aria-labelledby="guideTitle">
   <form method="dialog">
     <h2 id="guideTitle" tabindex="-1">SYNTHIA Layer Studio user guide</h2>
+    <p>This application is based on JIZURA by hakoniwa. <a href="https://github.com/852wa/JIZURA" target="_blank" rel="noopener noreferrer">JIZURA</a></p>
     <p>Create animated lyrics and export a finished video with background/audio, or front/matte layers for a video editor.</p>
-    <p><a class="full-manual" href="user_guide.en.md" target="_blank" rel="noopener">v1.11.0 Full user manual (Markdown)</a> covers individual settings, compositing and saved data in detail.</p>
+    <p><a class="full-manual" href="../user_guide.en.md" target="_blank" rel="noopener">v1.11.0 Full user manual (Markdown)</a> covers individual settings, compositing and saved data in detail.</p>
     <h3>Delete only the selected display object</h3>
     <p>Enable Character editing, choose an editing mode, pause, and click the preview. Use “🗑 Delete”, Delete, or Backspace. Source SRT text, timing, and remaining glyph positions are retained. Ctrl+Z undoes; Ctrl+Y / Ctrl+Shift+Z redoes. Input fields, Tap Sync, and dialogs prevent accidental deletion.</p>
     <p>The Display deletion / object list supports overlapping objects and multiple selection. Remove character effects only retains the text. Use Cut / Part for tapes, labels, panels, and individual decorations; use Instrumental FX for intro / interlude / outro FX. Styles without internal part subdivision support whole-cut or individual-decoration selection. Project JSON, autosave, and corresponding outputs retain deletion.</p>
