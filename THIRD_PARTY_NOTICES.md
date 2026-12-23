@@ -95,3 +95,13 @@ JIZURA Layer Studio is based on JIZURA v0.9.0 by hakoniwa:
 https://github.com/852wa/JIZURA
 The original MIT copyright and license are preserved in `LICENSE`, with a separate notice for cityedge's modifications.
 This edition provides Japanese and English interfaces. Other interface translations are not distributed.
+
+## JIZURA Expansion 2
+
+The expression packs in `src/11p_x2_*.js` are from JIZURA by hakoniwa
+(https://github.com/852wa/JIZURA/tree/8d32da0a3767842d98a9a1e53cdb305c0d7aca93).
+Copyright (c) 2026 hakoniwa. The MIT permission notice is included in `LICENSE`.
+
+The motion pitch and blacklist integration also references JIZURA Layer Studio
+(https://github.com/cityedge/jizura_layer_studio/tree/7572aefc2a049f3b2c35569b5eb27ade522206a6).
+Its copyright and MIT permission notices are included in `LICENSE`.

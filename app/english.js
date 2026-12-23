@@ -196,7 +196,7 @@
   for (const group of J.GROUP_KEYS) {
     for (const key of J.order(group)) {
       const item = J.registry(group)[key];
-      if (item) item.name = (titles[group] || {})[key] || label(key);
+      if (item) item.name = item.en || (titles[group] || {})[key] || label(key);
     }
   }
   const styles = {

@@ -66,7 +66,7 @@ J.localLookContext = (p, audio) => JSON.stringify(canonical(normalizeLookContext
   ...['style','mood','seed','fx','enabled','fonts','colors','extra','wa','horror','typo','kinetic','lang','unify','typeset','centerDir','centerFree','aspect','fps'].map(k => p[k]),
   p.timing?.bpm, p.timing?.offset, p.timing?.snap, p.timing?.lineScale, audio?.duration, audio?.beats,
 ])));
-const cueKey = (text, start, end, part, ov) => JSON.stringify([text, start, end, part, ov]);
+const cueKey = (text, start, end, part, { motionPitch, ...look }) => JSON.stringify([text, start, end, part, look]);
 J.localLookFor = (p, ln, ov, index, start, end) => {
   const saved = p.localLooks;
   const entry = saved && p._savedLocalLookContext === p._localLookContext && saved.lines?.[ln.cueId ?? ('line-' + index)];
@@ -231,6 +231,10 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   J.captureLocalLooks(next, current, audio);
   next.overrides ||= {};
   const target = next.overrides[index] = { ...clone(mode === 'fine' ? baseOverride(ov) : ov), seed: (ov.seed | 0) + (['color','font'].includes(mode) ? 0 : 1), drawSerial: (ov.drawSerial | 0) + 1, reroll: true };
+  const drawEntries = J.readBlacklist?.();
+  const withFilter = draft => drawEntries && (drawEntries.length || draft.techniqueExclusions?.length)
+    ? {...draft, _phaseCueBlacklist:{id:p.subtitleCues?.[index]?.id,index,entries:drawEntries}}
+    : draft;
   const palettes = current.layerGroups ? Object.fromEntries(current.layerGroups.map(g => [g.kind, g.plan.unifyPalettes])) : { normal: current.unifyPalettes, filler: current.unifyPalettes };
   const key = p.subtitleCues?.[index]?.id ?? ('line-' + index);
   const first = current.cuts.find(c => c.line === index), base = targetPlan(current, index);
@@ -257,9 +261,9 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
     next.globalLook = baseline;
     // A fresh draw in the global framework: discard local look, explicit techniques,
     // forced cut counts and full-random snapshots; retain cue text and timestamps.
-    for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll'].includes(k)) delete target[k];
+    for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll', 'motionPitch'].includes(k)) delete target[k];
     const draft = { ...next, ...clone(baseline.values), _unifyPalettes: clone(baseline.palettes) };
-    const fresh = J.plan(draft, audio), source = targetPlan(fresh, index);
+    const fresh = J.plan(withFilter(draft), audio), source = targetPlan(fresh, index);
     const look = { style: source.style, styleKey: source.styleKey, fx: source.fx, hud: source.hud };
     const cuts = J.lineSnapshot(fresh, index);
     if (!cuts?.length) throw new Error(J.layerText('この字幕を再抽選できません。', 'This subtitle cannot be rerolled.'));
@@ -270,8 +274,8 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   }
   if (mode === 'random') {
     const restore = clone(baseOverride(ov));
-    const cuts = J.makeRandomCue(next, current, index, audio, random);
-    for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll', 'cueLook'].includes(k)) delete target[k];
+    const cuts = J.makeRandomCue(J.withTechniqueBlacklist?.(next) || next, current, index, audio, random);
+    for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll', 'cueLook', 'motionPitch'].includes(k)) delete target[k];
     target.randomDraw = { restore, text: ln.text, cuts };
     return storeCuts(cuts);
   }
@@ -284,7 +288,7 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
       if (draw.themeSnapshots) next.themeSnapshots = draw.themeSnapshots;
       const themed = { ...effective, ...draw };
       if (mode === 'all') {
-        for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll'].includes(k)) delete target[k];
+        for (const k of Object.keys(target)) if (!['seed', 'drawSerial', 'reroll', 'motionPitch'].includes(k)) delete target[k];
         rule = { ...ruleFrom(themed), palette: clone(J.resolveStyle(themed).schemes), palettes: [] };
       } else if (mode === 'style') {
         Object.assign(rule, { style: draw.style, fonts: draw.fonts, enabled: broadPool(themed, effective.mood, random), palettes: [] });
@@ -337,7 +341,7 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
       const fonts = Object.fromEntries(Object.entries(renderLook.style.fonts).map(([role, faces]) => [role, faces[0]]));
       draft.overrides = { ...next.overrides, [index]: { ...target, cueLook: { ...target.cueLook, fonts, palette: clone(renderLook.style.schemes) } } };
     }
-    fresh = J.plan(draft, audio);
+    fresh = J.plan(withFilter(draft), audio);
     if (mode === 'fine' || signature(fresh, index) !== signature(current, index) || attempt === 5) break;
     target.seed++;
   }

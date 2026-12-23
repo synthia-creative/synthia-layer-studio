@@ -15,6 +15,7 @@ J.defaultProject = () => ({
   lyrics: J.SAMPLE_LYRICS,
   style: 'noir', mood: null,
   extra: false,                   // random picks may use the parts added after the first version (追加分)
+  extra2: false,
   wa: true,                       // …and the 和風 motifs (提灯・障子・家紋…) — applied after 'extra'
   horror: false,                  // parts sets (independent of 'extra'): ホラー (also enables the ホラー mood)
   typo: true,                     // 文字PV系 typographic parts
@@ -28,7 +29,7 @@ J.defaultProject = () => ({
   seed: 20260922,
   aspect: '16:9', res: 1080, fps: 30,
   fx: { motion: 0.7, glitch: 0.55, chroma: 0.7, decor: 0.5, density: 0.55, texture: 0.6, flash: true, onTwos: true, koma: 15, hud: 'auto', bgSwitch: 0.35 },
-  enabled: Object.fromEntries(J.GROUP_KEYS.map(g => [g, Object.fromEntries(J.order(g).map(k => [k, true]))])),
+  enabled: Object.fromEntries(J.GROUP_KEYS.map(g => [g, Object.fromEntries(J.order(g).filter(k => !J.registry(g)[k]?.x2).map(k => [k, true]))])),
   timing: { bpm: 0, offset: 0.4, snap: true, tail: 0.9, lineTimes: {}, lineScale: 1 },
   overrides: {},
   locks: { tech: {}, params: {} },   // groups and values Randomize / Shuffle must not change (UI side only)
@@ -59,6 +60,7 @@ J.parseLyrics = (raw, cues = null) => {
     let m;
     while ((m = s.match(/^\[(\d+):(\d+(?:[.:]\d+)?)\]/))) { times.push(+m[1] * 60 + parseFloat(m[2].replace(':', '.'))); s = s.slice(m[0].length); }
     s = s.trim();
+    if (times.length) s = s.replace(/<\d+:\d+(?:[.:]\d+)?>/g, '').trim();
     // 間奏: [間奏] / [間奏 8] (8 seconds) — also [interlude] [inst] [间奏] [간주]; no lyrics, only background and decorations
     const im = s.match(/^\[\s*(間奏|间奏|interlude|instrumental|inst|간주)(?:\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|秒|초)?)?\s*\]$/i);
     if (im) {
@@ -301,13 +303,16 @@ J.plan = (project, audio) => {
     const s = tm.starts[li], e = tm.ends[li];
     const ov = (project.overrides || {})[li] || {};
     const rule = ov.cueLook;
-    const local = rule && J.cueLookProject ? J.cueLookProject(project, rule) : null;
+    const draw = project._phaseCueBlacklist;
+    const drawTarget = draw && (draw.id == null ? draw.index === li : draw.id === ln.cueId);
+    const local = rule && J.cueLookProject ? J.cueLookProject(project, rule) : drawTarget ? {...project} : null;
+    if (drawTarget) local.techniqueExclusions = draw.entries;
     const st = local ? J.resolveStyle(local) : globalLook.st;
-    if (local && rule.palette?.length) st.schemes = rule.palette;
+    if (local && rule?.palette?.length) st.schemes = rule.palette;
     const fx = local ? { ...globalLook.fx, ...local.fx } : globalLook.fx;
     const en = local ? Object.fromEntries(J.GROUP_KEYS.map(g => [g, Object.fromEntries(J.order(g).map(k => [k, local.enabled?.[g]?.[k] !== false && (!J.randomOk || J.randomOk(local, g, k))]))])) : globalLook.en;
     const nSchemes = st.schemes.length;
-    const U = ov.randomDraw || project._cueUnits?.[li] ? null : local ? (plan.unify ? makeUnify(parsed.lines.map((line, i) => i === li ? line : { ...line, text: '', impact: false }), { st, en, fx, history, lang: plan.lang, seed: project.seed, palettes: rule.palettes, relaxed: rule.unifyMode === 'loose' }) : null) : globalLook.U;
+    const U = ov.randomDraw || project._cueUnits?.[li] ? null : local ? (plan.unify ? makeUnify(parsed.lines.map((line, i) => i === li ? line : { ...line, text: '', impact: false }), { st, en, fx, history, lang: plan.lang, seed: project.seed, palettes: rule?.palettes, relaxed: rule?.unifyMode === 'loose' }) : null) : globalLook.U;
     const renderLook = local ? { style: st, styleKey: local.style, fx, hud: fx.hud === 'on' ? true : fx.hud === 'off' ? false : !!st.hud } : null;
     const autoSpecs = !ov.lock && J.localLookFor ? J.localLookFor(project, ln, ov, li, s, e) : null;
     const lineSeed = ov.lock && ov.lockedSeed != null ? ov.lockedSeed : J.h(project.seed, li + 1, ov.seed | 0);
@@ -1055,7 +1060,7 @@ J.previewPlan = (project, group, key) => {
   return {
     version: 1, generator: 'JIZURA-preview', title: '', artist: '', W, H, fps: 30,
     duration: cuts[cuts.length - 1].end, styleKey: project.style, style: st, fx,
-    lines: [], cuts, events, beats: [], hud: false, keyBg: null,
+    lines: cuts.map(c => ({ index: c.line, text: c.text, start: c.start, end: c.end })), cuts, events, beats: [], hud: false, keyBg: null,
   };
 };
 

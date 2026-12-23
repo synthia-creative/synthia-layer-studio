@@ -340,6 +340,7 @@ function mergeProject(p) {
   o.fonts = {};
   for (const [role, k] of Object.entries((p && p.fonts) || {})) if (typeof k === 'string' && J.FONTS[k] && /^[\w-]+$/.test(role)) o.fonts[role] = k;
   J.mergeUserThemeLibrary?.(o);
+  J.normalizePhaseOne?.(o);
   return o;
 }
 const SET_UI = { horror: { name: 'ホラー', badge: 'ホ' }, typo: { name: '文字PV系', badge: '文' }, kinetic: { name: 'キネティック', badge: 'キ' } };
@@ -1225,7 +1226,7 @@ function editLine(li, ln) {
 /* ---------------- 編集の取り消し（Ctrl+Z） ---------------- */
 // Global look changes and cue edits must share chronological undo. Otherwise
 // old per-cue snapshots can undo a later global palette/font change piecemeal.
-const HKEYS = ['studio', 'style', 'mood', 'seed', 'fx', 'enabled', 'fonts', 'colors', 'overrides', 'locks', 'localLooks', 'globalLook', 'theme', 'lookTheme', 'extra', 'wa', 'horror', 'typo', 'kinetic', 'motionRecipeVersion', 'lang', 'unify', 'typeset'];
+const HKEYS = ['studio', 'style', 'mood', 'seed', 'fx', 'enabled', 'fonts', 'colors', 'overrides', 'locks', 'localLooks', 'globalLook', 'theme', 'lookTheme', 'extra', 'extra2', 'wa', 'horror', 'typo', 'kinetic', 'motionPitch', 'techniqueExclusions', 'motionRecipeVersion', 'lang', 'unify', 'typeset'];
 const ED = { undo: [], redo: [] };
 const edSnap = () => JSON.stringify({ look: Object.fromEntries(HKEYS.filter(k => k !== 'localLooks' && k !== 'overrides').map(k => [k, S.project[k] ?? null])), studio: S.project.studio || null, videoAnalysisEdits: { regions: S.project.videoAnalysis?.regions || [], placements: S.project.videoAnalysis?.placements || {} }, lyrics: S.project.lyrics, subtitleCues: S.project.subtitleCues || null, fillerSettings: S.project.fillerSettings, localLooks: S.project.localLooks || null, lineTimes: S.project.timing.lineTimes || {}, ov: S.project.overrides, range: S.project.exportRange || null });
 function pushEdit() { const s = edSnap(); if (ED.undo[ED.undo.length - 1] !== s) ED.undo.push(s); if (ED.undo.length > 60) ED.undo.shift(); ED.redo = []; updateEditBtns(); }
@@ -1595,6 +1596,7 @@ function omakase() {
   if (S.exporting || S.tap) return;
   remember();
   const keepE = lockedEnabled(), keepP = lockedParams();
+  J.snapshotTechniqueBlacklist?.(S.project);
   const r = J.omakase(S.project);
   Object.assign(S.project, r);
   restoreEnabled(keepE); restoreParams(keepP);
@@ -1607,6 +1609,7 @@ function rerollPart(part) {
   if (S.exporting || S.tap) return;
   remember();
   const P = S.project;
+  J.snapshotTechniqueBlacklist?.(P);
   let msg = '';
   if (part === 'style') {
     if (J.normalizeTheme(P.theme, P)) {
@@ -2081,7 +2084,7 @@ function bind() {
   $('lineScale').addEventListener('change', e => { S.project.timing.lineScale = J.clamp(parseFloat(e.target.value) || 1, 0.3, 4); replan(); });
   $('snap').addEventListener('change', e => { S.project.timing.snap = e.target.checked; replan(); });
   $('btnResetTimes').addEventListener('click', () => { S.project.timing.lineTimes = {}; replan(); });
-  $('audioFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) loadAudioFile(f); });
+  $('audioFile').addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadAudioFile(f); });
   $('btnTap').addEventListener('click', () => (S.tap ? stopTap() : startTap()));
   $('tapBtn').addEventListener('click', e => { if (!J.studioOn(S.project, 'tapSync') || e.detail === 0) tapNow(); });
   $('tapBtn').addEventListener('pointerdown', e => {
@@ -2102,18 +2105,24 @@ function bind() {
     S.loop = LOOP_CYCLE[(i < 0 ? 0 : i + 1) % LOOP_CYCLE.length];
     syncLoopBtn(); S.need = true;
   });
-  $('btnShuffle').addEventListener('click', () => { if (J.ballad?.themeOf(S.project) === 'ballad') { balladReroll(); return; } remember(); S.project.seed = (Math.random() * 1e9) | 0; $('seed').value = S.project.seed; replan(); commit(); restartPreview(); });
+  $('btnShuffle').addEventListener('click', () => { if (J.ballad?.themeOf(S.project) === 'ballad') { balladReroll(); return; } remember(); J.snapshotTechniqueBlacklist?.(S.project); S.project.seed = (Math.random() * 1e9) | 0; $('seed').value = S.project.seed; replan(); commit(); restartPreview(); });
   const sc = $('scrub');
   sc.addEventListener('input', () => { S.scrubbing = true; seek(sc.value / 10000 * S.plan.duration); });
   sc.addEventListener('change', () => { S.scrubbing = false; });
   const tl = $('timeline');
-  let drag = false, raf = 0, pendingDrag = null;
-  const applyDrag = () => { const ev = pendingDrag; pendingDrag = null; if (ev && TL.drag >= 0) tlDragTo(TL.drag, ev); };
+  let drag = false, raf = 0, pendingDrag = null, handleStartX = null, handleMoved = false;
+  const applyDrag = () => {
+    const ev = pendingDrag;
+    pendingDrag = null;
+    if (!ev || TL.drag < 0 || (!handleMoved && ev.clientX === handleStartX)) return;
+    if (!handleMoved) { pushEdit(); handleMoved = true; }
+    tlDragTo(TL.drag, ev);
+  };
   tl.addEventListener('pointerdown', e => {
     if (editorUnavailable() || S.exporting || e.button !== 0 || e.pointerType === 'touch') return;
     tl.setPointerCapture(e.pointerId);
     const h = S.tap || S.exporting ? -1 : tlHandleAt(e);
-    if (h >= 0) { pushEdit(); if (Array.isArray(S.project.subtitleCues)) TL.dragView = tlView(); TL.drag = h; pause(); tl.style.cursor = 'ew-resize'; return; }
+    if (h >= 0) { handleStartX = e.clientX; handleMoved = false; if (Array.isArray(S.project.subtitleCues)) TL.dragView = tlView(); TL.drag = h; pause(); tl.style.cursor = 'ew-resize'; return; }
     drag = true; timelineSeek(e);
   });
   tl.addEventListener('pointermove', e => {
@@ -2122,7 +2131,16 @@ function bind() {
     if (drag) { timelineSeek(e); return; }
     const hv = tlHandleAt(e); if (hv !== TL.hover) { TL.hover = hv; tl.style.cursor = hv >= 0 ? 'ew-resize' : 'pointer'; drawTimeline(); }
   });
-  const endDrag = () => { cancelAnimationFrame(raf); applyDrag(); if (TL.drag >= 0) { TL.drag = -1; TL.dragView = null; flushSave(); renderLines(); drawTimeline(); } drag = false; };
+  const endDrag = e => {
+    cancelAnimationFrame(raf);
+    if (e.type === 'pointerup' && e.pointerType !== 'touch' && TL.drag >= 0) pendingDrag = e;
+    applyDrag();
+    if (TL.drag >= 0) {
+      TL.drag = -1; TL.dragView = null;
+      if (handleMoved) { flushSave(); renderLines(); drawTimeline(); }
+    }
+    handleStartX = null; handleMoved = false; drag = false;
+  };
   tl.addEventListener('pointerup', endDrag); tl.addEventListener('pointercancel', endDrag);
   tl.addEventListener('click', e => {
     // タッチの横スクロールでは再生位置を変えず、タップだけでシークする。
@@ -2276,9 +2294,9 @@ function bind() {
       if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) tapNow(); return; }
       if (e.code === 'Backspace') { e.preventDefault(); if (!e.repeat) tapBack(); return; }
     }
-    if (S.tap && (e.code === 'Space' || e.code === 'Enter') && !typing) { e.preventDefault(); tapNow(); return; }
+    if (S.tap && (e.code === 'Space' || e.code === 'Enter') && !typing) { e.preventDefault(); if (!e.repeat) tapNow(); return; }
     if (S.tap && e.code === 'Escape') { pause(); stopTap(); return; }
-    if (S.tap && e.code === 'Backspace' && !typing) { e.preventDefault(); tapBack(); return; }
+    if (S.tap && e.code === 'Backspace' && !typing) { e.preventDefault(); if (!e.repeat) tapBack(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing && !S.tap) { e.preventDefault(); edGo(e.shiftKey ? 1 : -1); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing && !S.tap) { e.preventDefault(); edGo(1); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey || S.exporting || J.layerSession?.busy || S.tap) return;
@@ -2293,7 +2311,7 @@ function bind() {
     else if (e.code === 'KeyP' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) rerollCue(null, 'reviewBackground'); }
     else if (!e.shiftKey && e.key === '9' && /^(Digit|Numpad)9$/.test(e.code)) { e.preventDefault(); if (!e.repeat) rerollCue(null, 'global'); }
     else if (!e.shiftKey && /^[0-7]$/.test(e.key) && /^(Digit|Numpad)[0-7]$/.test(e.code)) { e.preventDefault(); if (!e.repeat) rerollCue(null, e.code.endsWith('0') ? 'random' : J.cueRerollModes[Number(e.code.slice(-1)) - 1][0]); }
-    else if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey && !S.exporting) { e.preventDefault(); omakase(); }
+    else if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey && !S.exporting) { e.preventDefault(); if (!e.repeat) omakase(); }
   });
   window.addEventListener('resize', () => { sizeViewport(); drawTimeline(); });
   if (window.ResizeObserver) new ResizeObserver(() => { sizeViewport(); drawTimeline(); }).observe($('viewport'));
@@ -2507,6 +2525,7 @@ function balladReroll(targetKey) {
   if (S.exporting || S.tap) return;
   remember();
   const old = J.ballad.dataOf(S.project), settings = { ...J.BalladMotionEngine.settings(old), seed: Math.floor(Math.random() * 4294967296) };
+  J.snapshotTechniqueBlacklist?.(S.project);
   if (!old && typeof matchMedia === 'function') settings.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   S.project = J.ballad.generate(S.project, settings, targetKey ? 'cut' : 'design', S.plan, targetKey, audioLike());
   fontKey = ''; syncUI(); replan(); commit(); flushSave();

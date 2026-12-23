@@ -8,7 +8,8 @@
     };
     J.studioLRC = cues => J.validateCues(cues).map(c => { const ms = Math.round(c.start * 1000), minutes = Math.floor(ms / 60000), seconds = Math.floor(ms / 1000) % 60; return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}]${c.text.replace(/\r?\n/g, ' ')}`; }).join('\n') + '\n';
     J.studioParseLRC = (raw, duration = 0, gap = 0) => {
-        const parsed = J.parseLyrics(String(raw).replace(/^\uFEFF/, '')), offset = Number(parsed.meta.offset || 0) / 1000;
+        const parsed = J.parseLyrics(String(raw).replace(/^\uFEFF/, '')), shift = Number(parsed.meta.offset || 0);
+        const offset = Number.isFinite(shift) ? shift / 1000 : 0;
         if (!parsed.lines.length || parsed.lines.some(l => !Number.isFinite(l.lrc)))
             throw new Error(J.layerText('各行にLRCタイムスタンプを付けてください。', 'Every lyric line needs an LRC timestamp.'));
         const lines = parsed.lines.map(l => ({ ...l, start: Math.max(0, l.lrc + offset) })).sort((a, b) => a.start - b.start);

@@ -152,7 +152,8 @@ class Renderer {
     // モーフ (統一感): during the first moments of a morph cut its lyric is drawn by drawMorph (glyphs glide / melt)
     const MC = !opt.noTrans && !opt.glyphLog && mainCut && mainCut.morph && mainCut.index > 0 ? mainCut : null;
     const mPrev = MC ? plan.cuts[MC.index - 1] : null, mlt = MC ? tq - MC.start : 0;
-    const morphOn = !!(MC && mPrev && mlt < MC.morph.dur && Math.abs(mPrev.end - MC.start) < 0.06);
+    const morphDuration = MC?.motionPitch ? Math.min(MC.dur, MC.morph.dur / MC.motionPitch) : MC?.morph.dur;
+    const morphOn = !!(MC && mPrev && mlt < morphDuration && Math.abs(mPrev.end - MC.start) < 0.06);
     let mainBB = null, mainEnv = null;
     // camera blur (focus pulls etc.) is applied ONCE to the whole content layer — a blur filter on every
     // individual draw call is extremely slow when a layout draws many text rows
@@ -213,12 +214,13 @@ class Renderer {
     }
     if (morphOn && layer !== 'back') {
       const L = this.morphLogs(plan, mPrev, MC, cw, ch, scale, opt);
-      const k = J.clamp(mlt / MC.morph.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      const k = J.clamp(mlt / morphDuration), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       this.drawMorph(ctx, L, e, allowFilter);
     }
     // ---------- cut-to-cut transition: composite the previous cut's resting frame with this one ----------
     if (!opt.noTrans && mainCut && mainCut.trans && J.TRANS[mainCut.trans] && mainCut.index > 0) {
-      const lt = tq - mainCut.start, dur = mainCut.transDur || 0.35;
+      const lt = tq - mainCut.start, baseDuration = mainCut.transDur || 0.35;
+      const dur = mainCut.motionPitch ? Math.min(mainCut.dur, baseDuration / mainCut.motionPitch) : baseDuration;
       const prev = plan.cuts[mainCut.index - 1];
       if (lt < dur && prev && Math.abs(prev.end - mainCut.start) < 0.06) {
         const A = this.ensure(this.transA || (this.transA = mk(2, 2)), cw, ch), B = this.ensure(this.transB || (this.transB = mk(2, 2)), cw, ch);
@@ -340,9 +342,23 @@ class Renderer {
   makeEnv(ctx, plan, cut, sc, o) {
     const W = o.zone ? o.zone.w : plan.W, H = o.zone ? o.zone.h : plan.H;   // 中央を空ける: a cut lives in its side band
     const env = Object.assign({ ctx, W, H, sc, st: plan.style, fx: plan.fx, fps: plan.fps, cut, plan, hideDecorativeText: plan.hideDecorativeText === true }, o);
-    if (cut) {
-      env.pIn = J.clamp(o.lt / Math.max(0.01, cut.inDur));
-      env.pOut = cut.outDur > 0 ? J.clamp((o.lt - (cut.dur - cut.outDur)) / cut.outDur) : 0;
+    if (cut && o.motionClockApplied && !o._groupMeasuring) {
+      // 変形スコープで環境を作り直しても演出時計の倍率は一度だけ適用する。
+      env.pIn = o.pIn;
+      env.pOut = o.pOut;
+    } else if (cut) {
+      const speed = cut.motionPitch || 1;
+      const entrance = speed === 1 ? cut.inDur : Math.min(cut.inDur / speed, cut.dur * 0.5);
+      const exit = speed === 1 ? cut.outDur : Math.min(cut.outDur / speed, cut.dur * 0.5);
+      env.pIn = J.clamp(o.lt / Math.max(0.01, entrance));
+      env.pOut = exit > 0 ? J.clamp((o.lt - (cut.dur - exit)) / exit) : 0;
+      if (speed !== 1) {
+        env.motionClockApplied = true;
+        env.lt = o.lt * speed;
+        env.ltb = o.ltb * speed;
+        env.t = cut.start + (o.t - cut.start) * speed;
+        env.step = Math.floor(env.t / (J.komaOf(plan.fx) > 0 ? J.stepDur(plan.fx, plan.fps) : 1/30) + 1e-6);
+      }
     } else { env.pIn = 1; env.pOut = 0; }
     const ghost = env.pass !== 'main';
     const colOf = (c, g) => (ghost ? (g === false ? null : env.passColor) : c);

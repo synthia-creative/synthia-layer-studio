@@ -6,6 +6,13 @@ const vm = require('node:vm');
 
 function setup() {
   const J = { ui: { project: { title: 'old' } }, studioOn: () => true, layerText: (_, en) => en };
+  J.projectPersistence = {
+    capture: () => ({ project: J.ui.project }),
+    isCurrent: ticket => ticket.project === J.ui.project,
+    withStorageLock: task => task(),
+    localVersion: () => 'current',
+    readyForRecovery: () => true,
+  };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/11zz_zzzrecovery.js'), 'utf8'), { J, structuredClone, Date });
   J.studioRecoveryPending = false;
   return J;
