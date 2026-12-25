@@ -1,4 +1,4 @@
-# SYNTHIA Layer Studio v1.10.0 User Manual
+# SYNTHIA Layer Studio v1.11.0 User Manual
 
 ## Instrumental FX v2.0
 
@@ -18,7 +18,7 @@ This application is based on JIZURA by hakoniwa. [JIZURA](https://github.com/852
 
 [Open app](https://synthia-creative.github.io/synthia-layer-studio/en/) · [README](README.en.md) · [日本語マニュアル](user_guide.md) · [Publishing instructions](docs/PUBLISHING.en.md)
 
-This manual describes the retained features of v1.5.0. Features removed from the original JIZURA are not presented as available operations.
+This manual covers v1.11.0. See “Expansion 2, technique blacklist and motion pitch” for the released Phase 1 controls.
 
 ## Editing an entire subtitle (Group Transform)
 
@@ -50,6 +50,7 @@ JSON and browser snapshots restore transforms. Old JSON defaults to identity; Au
 - [Preview background and display modes](#preview-background-and-display-modes)
 - [Opacity and background color opacity](#opacity-and-background-color-opacity)
 - [Auto-compose and Shuffle](#auto-compose-and-shuffle)
+- [Expansion 2, technique blacklist and motion pitch](#expansion-2-technique-blacklist-and-motion-pitch)
 - [Styles and fonts](#styles-and-fonts)
 - [Colors](#colors)
 - [Effects](#effects)
@@ -395,6 +396,35 @@ Applied definitions are immutable snapshots stored once per distinct definition 
 Additional expressions, Japanese motifs, typography/PV, kinetic and horror sets control automatic candidates. Horror enables horror styles and techniques. With No theme, Auto-compose uses those parts for the horror mood; a themed draw enables its required sets. A partial draw such as cue key 2 can combine a horror-themed style with a retained non-horror mood. The additional set contains elements added after the original app's first release.
 
 These controls primarily filter automatic selection. A technique explicitly assigned to a line or cut may remain even when its set is excluded from automatic choices.
+
+## Expansion 2, technique blacklist and motion pitch
+
+Open **Technique parts & pitch…** in the editor preview or on the Templates screen.
+
+### Include more techniques in random draws
+
+Turn on **Include Expansion 2 in random draws**, close the dialog, and try **Shuffle**. This option starts off and is separate from the original **Include new effects** setting. Expansion 2 adds 855 parts across layouts, entrances, holds, exits, decorations, text treatments, backgrounds, cameras, screen effects, and transitions. The applicable part-set switches and constraints such as subtitle length and character count still apply. Each draw selects from a wider pool, so a draw may still use only existing parts. Undo restores the previous result.
+
+### Exclude techniques with the blacklist
+
+1. Under **Technique blacklist**, select a group and part, then click **Exclude part**. Use **Allow again** beside a part to remove it from the blacklist.
+2. Blacklisted parts are excluded from the pool for future **Auto-compose**, **Shuffle**, and subtitle rerolls. Adding or removing an entry leaves existing cuts, manual choices, and locked techniques in place. Basic fallback parts needed when the pool runs out cannot be blacklisted.
+3. The blacklist is shared across projects in the same browser. To transfer the list, use **Export JSON** in this dialog and **Import JSON** in the destination browser. Importing replaces the current blacklist.
+
+### Set global or subtitle-specific motion pitch
+
+**Motion pitch (multiplier)** ranges from `0.3` to `1.2` in steps of `0.1`. The standard rate is `1.0`.
+
+- Click **Apply globally** to set the project-wide default. Subtitles with their own multiplier and locked subtitles keep their current values.
+- To change one subtitle, select an unlocked subtitle in the list, enter the multiplier, and click **Apply to this subtitle**. Check the subtitle number and multiplier shown in the dialog. Click **Use global pitch for this subtitle** to remove the override.
+- Subtitle start and end times and audio playback speed stay the same. Screen effects scheduled on the song timeline and audio reactions still follow the song's timing. Pitch changes support Undo/Redo and are saved and restored in project JSON.
+
+### Check the settings while making a video
+
+1. Load your audio and lyrics and align the subtitles at the opening, chorus, and ending. Use **Projects → Save project JSON** to keep a copy once the timing is right.
+2. Try Expansion 2 over the same chorus and blacklist any parts that do not fit the song. Compare a global pitch of `1.0` and `0.7`, then try `1.2` on a subtitle you want to emphasize. Check the motion and readability against the audio.
+3. Save the finished project JSON under a separate name and use **Open project JSON** to check that the subtitles, timings, and effects are restored. Reload the audio if needed. The project JSON does not include the audio file.
+4. In **Export → MP4 / PNG duration settings**, set the duration through the end of the song and clear **Exclude audio**. Save and play **Completed MP4**. Check that subtitles appear and disappear in sync at the opening, chorus, and ending.
 
 ## Styles and fonts
 
