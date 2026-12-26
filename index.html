@@ -463,6 +463,10 @@ button.small.primary { padding: 4px 12px; }
 .layer-panel > details > summary, .layer-panel .file { font-size:12px; }
 .cue-toolbar { display:flex; gap:4px; flex-wrap:wrap; margin-top:10px; }
 .cue-toolbar button { font-size:11px; padding:5px 6px; }
+.cue-batch { margin:10px 0; }
+.cue-batch .cue-toolbar select { max-width:100%; }
+.layer-cue .cue-batch-check { width:auto; margin:0; }
+.cue-batch-check-label { display:inline-flex; align-items:center; gap:5px; min-height:32px; cursor:pointer; }
 .layer-controls { display:flex; gap:8px; flex-wrap:wrap; }
 .layer-media { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
 .layer-media .muted { flex:1; min-width:55px; overflow-wrap:anywhere; font-size:11px; }
@@ -4850,7 +4854,7 @@ J.plan = (project, audio) => {
     const ov = (project.overrides || {})[li] || {};
     const rule = ov.cueLook;
     const draw = project._phaseCueBlacklist;
-    const drawTarget = draw && (draw.id == null ? draw.index === li : draw.id === ln.cueId);
+    const drawTarget = draw && (draw.ids ? draw.ids.has(ln.cueId) : draw.id == null ? draw.index === li : draw.id === ln.cueId);
     const local = rule && J.cueLookProject ? J.cueLookProject(project, rule) : drawTarget ? {...project} : null;
     if (drawTarget) local.techniqueExclusions = draw.entries;
     const st = local ? J.resolveStyle(local) : globalLook.st;
@@ -61106,7 +61110,7 @@ J.localLookFor = (p, ln, ov, index, start, end) => {
 const plan = J.plan;
 J.plan = (p, audio) => plan({ ...p, _localLookContext: J.localLookContext(p, audio), _savedLocalLookContext: savedLookContext(p.localLooks?.context) }, audio);
 J.captureLocalLooks = (p, current, audio) => {
-  const lines = {};
+  const lines = Object.create(null);
   current.lines.forEach(ln => {
     const i = ln.index, cuts = J.lineSnapshot(current, i), id = p.subtitleCues?.[i]?.id ?? ('line-' + i);
     if (cuts) lines[id] = { key: cueKey(ln.text, ln.start, ln.end, ln.part, p.overrides?.[i] || {}), cuts };
@@ -61249,6 +61253,108 @@ const baseOverride = ov => {
   delete base.randomDraw;
   return base;
 };
+const rerollOverride = (ov, mode) => ({
+  ...clone(mode === 'fine' ? baseOverride(ov) : ov),
+  seed: (ov.seed | 0) + (['color','font'].includes(mode) ? 0 : 1),
+  drawSerial: (ov.drawSerial | 0) + 1,
+  reroll: true,
+});
+
+J.batchCueTargets = (project, plan, scope, selected, playbackIndex, action) => {
+  const cues = project.subtitleCues || [];
+  const counts = new Map();
+  for (const cue of cues) counts.set(cue.id, (counts.get(cue.id) || 0) + 1);
+  const anchor = plan.lines.find(line => line.index === playbackIndex);
+  const part = scope === 'part' ? anchor?.part : null;
+  const targets = [], skipped = { unavailable: 0, locked: 0, unchanged: 0 };
+  for (const line of plan.lines) {
+    const cue = cues[line.index];
+    if (!cue || !(scope === 'part' ? part != null && line.part === part : scope === 'selected' && selected.has(cue.id))) continue;
+    const locked = !!project.overrides?.[line.index]?.lock;
+    if (counts.get(cue.id) !== 1 || !line.text.trim() || line.interlude || cue.filler) skipped.unavailable++;
+    else if (locked && ['cuts','reroll'].includes(action)) skipped.locked++;
+    else if (action === 'lock' && locked || action === 'unlock' && !locked) skipped.unchanged++;
+    else targets.push({ id: cue.id, line });
+  }
+  return { targets, skipped, part };
+};
+
+J.prepareBatchCueEdit = (project, plan, audio, { scope, selected, playbackIndex, action, count }) => {
+  const tr = J.layerText;
+  if (!['cuts','reroll','lock','unlock'].includes(action) ||
+      (action === 'cuts' && !(Number.isInteger(count) && count >= 1 && count <= 12)))
+    throw new Error(tr('一括編集の設定を確認してください。', 'Check the batch edit settings.'));
+  const { targets, skipped } = J.batchCueTargets(project, plan, scope, selected, playbackIndex, action);
+  const next = { ...project, overrides: { ...project.overrides } };
+  if (!targets.length) return { next, changed: 0, skipped, unsupported: 0 };
+  J.captureLocalLooks(next, plan, audio);
+  let changed = 0, unsupported = 0;
+  const redraw = [], originalLooks = new Map(), existingCuts = new Map();
+  for (const cut of plan.cuts) {
+    if (cut.utext == null) continue;
+    const row = existingCuts.get(cut.line);
+    if (row) row.count++;
+    else existingCuts.set(cut.line, { count: 1, scheme: cut.scheme });
+  }
+  for (const { id, line } of targets) {
+    const index = line.index, old = project.overrides?.[index] || {};
+    const entry = next.localLooks.lines[id];
+    if (!entry?.cuts?.length) { unsupported++; continue; }
+    const after = { ...old };
+    if (action === 'lock') Object.assign(after, { lock: true, lockedSeed: line.seed, lockedCuts: entry.cuts });
+    if (action === 'unlock') {
+      delete after.lock; delete after.lockedSeed; delete after.lockedCuts;
+    }
+    if (action === 'cuts') {
+      if (old.cuts === count && existingCuts.get(index)?.count === count) { skipped.unchanged++; continue; }
+      Object.assign(after, baseOverride(old), { cuts: count });
+      delete after.randomDraw; delete after.single;
+    }
+    if (action === 'reroll') {
+      Object.assign(after, rerollOverride(old, 'fine'));
+      delete after.randomDraw;
+      if (after.cueLook) after.cueLook.unifyMode = 'local';
+    }
+    if (action === 'cuts' || action === 'reroll') {
+      redraw.push({ id, line });
+      originalLooks.set(id, entry);
+      delete next.localLooks.lines[id];
+    } else {
+      entry.key = cueKey(line.text, line.start, line.end, line.part, after);
+      changed++;
+    }
+    next.overrides[index] = after;
+  }
+  if (redraw.length) {
+    const draft = { ...next };
+    if (action === 'reroll') {
+      const entries = J.readBlacklist?.() || [];
+      if (entries.length || project.techniqueExclusions?.length)
+        draft._phaseCueBlacklist = { ids:new Set(redraw.map(row => row.id)), entries };
+      draft._rerollSchemes = Object.fromEntries(redraw.map(({ id, line }) => [id, existingCuts.get(line.index)?.scheme]));
+      draft._unifyPalettes = plan.layerGroups
+        ? Object.fromEntries(plan.layerGroups.map(group => [group.kind, group.plan.unifyPalettes]))
+        : { normal:plan.unifyPalettes, filler:plan.unifyPalettes };
+    }
+    const fresh = J.plan(draft, audio);
+    for (const { id, line } of redraw) {
+      const index = line.index, cuts = J.lineSnapshot(fresh, index);
+      if (!cuts?.length || action === 'cuts' && cuts.length !== count) {
+        if (Object.hasOwn(project.overrides || {}, index)) next.overrides[index] = project.overrides[index];
+        else delete next.overrides[index];
+        next.localLooks.lines[id] = originalLooks.get(id);
+        unsupported++;
+        continue;
+      }
+      const ov = next.overrides[index];
+      next.localLooks.lines[id] = { key: cueKey(line.text, line.start, line.end, line.part, ov), cuts };
+      changed++;
+    }
+  }
+  // 字幕データと素材への参照を維持し、確定した演出だけを呼び出し元に渡す。
+  return { next, changed, skipped, unsupported };
+};
+
 // Preparation is transactional; callers record Undo before applying the result.
 J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   const ln = current.lines.find(l => l.index === index), ov = p.overrides?.[index] || {};
@@ -61258,7 +61364,7 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   const next = clone(p);
   J.captureLocalLooks(next, current, audio);
   next.overrides ||= {};
-  const target = next.overrides[index] = { ...clone(mode === 'fine' ? baseOverride(ov) : ov), seed: (ov.seed | 0) + (['color','font'].includes(mode) ? 0 : 1), drawSerial: (ov.drawSerial | 0) + 1, reroll: true };
+  const target = next.overrides[index] = rerollOverride(ov, mode);
   const drawEntries = J.readBlacklist?.();
   const withFilter = draft => drawEntries && (drawEntries.length || draft.techniqueExclusions?.length)
     ? {...draft, _phaseCueBlacklist:{id:p.subtitleCues?.[index]?.id,index,entries:drawEntries}}
@@ -66931,6 +67037,20 @@ J.uiApi = { balladReroll, balladRemember: remember, toast,
   audioLike, cueRerollTarget, resetAll,
   cueSelectionSnapshot: () => editorUnavailable() ? null : cueConnection.snapshot(),
   selectEditCue: (...args) => !editorUnavailable() && cueConnection.selectCue(...args),
+  applyBatchCueEdit(options) {
+    if (editorUnavailable() || S.exporting || S.tap || J.layerSession?.busy || J.workspaceCueDraftState?.())
+      throw new Error(J.layerText('字幕の入力や実行中の操作を確定してから一括編集してください。', 'Finish the subtitle edit or current operation before batch editing.'));
+    if (needsReplan) replan();
+    const playbackIndex = cueConnection.snapshot()?.playbackLineIndex;
+    const result = J.prepareBatchCueEdit(S.project, S.plan, audioLike(), { ...options, playbackIndex });
+    if (!result.changed) return result;
+    pause();
+    remember();
+    S.project.overrides = result.next.overrides;
+    S.project.localLooks = result.next.localLooks;
+    replan(); commit(); flushSave();
+    return result;
+  },
   captureAsyncProject, canApplyAsyncProject,
   async restoreProject(project) {
     if (S.exporting) return;
@@ -67064,6 +67184,7 @@ function syncCueErrors() {
   for (const id of ['layerShiftBack', 'layerShiftForward']) if ($(id)) $(id).disabled = session.busy || !J.ui.project.subtitleCues?.length;
   J.syncFillerUI?.();
   syncSimpleExportUI();
+  J.refreshBatchCueScope?.(J.uiApi.cueSelectionSnapshot());
 }
 function changed() { const a = J.uiApi; a.pause(); a.syncUI(); a.replan(); a.flushSave(); }
 async function loadMedia(key, file, videoOnly) {
@@ -67320,11 +67441,101 @@ function simpleExportControls(panel) {
   panel.append(el('p', tr('画像・動画背景＋スペアナ＋字幕を1本のMP4にします。背景動画は0秒から再生し、終了後は最終フレームを保持。背景の音声は使わず、読み込んだ音源だけを使用します。',
     'Exports an image/video background, spectrum and subtitles as one MP4. Background video starts at zero and holds its final frame. Only separately loaded audio is used, not the background soundtrack.'), 'note'));
 }
+const batchSelection = new Set();
+let batchSession, batchControls, batchState;
+function clearBatchSelection() {
+  batchSelection.clear();
+  batchState = null;
+}
+function syncBatchSelection(view) {
+  if (view && batchSession !== view.sessionToken) {
+    batchSession = view.sessionToken;
+    clearBatchSelection();
+    $('layerCues')?.querySelectorAll('.cue-batch-check:checked').forEach(box => { box.checked = false; });
+  }
+}
+J.refreshBatchCueScope = view => {
+  syncBatchSelection(view);
+  if (!batchControls) return;
+  const { scope, action, count, run, summary } = batchControls;
+  const anchor = scope.value === 'part' ? view?.playbackLineIndex : null;
+  const available = !!view && !J.ui.exporting && !J.ui.tap && !session.busy && !J.workspaceCueDraftState();
+  const unchanged = batchState && batchState.plan === J.ui.plan && batchState.anchor === anchor &&
+    batchState.scope === scope.value && batchState.action === action.value && batchState.available === available;
+  if (unchanged) return;
+  batchState = { plan:J.ui.plan, anchor, scope:scope.value, action:action.value, available };
+  count.hidden = action.value !== 'cuts';
+  if (!available) {
+    run.disabled = true;
+    summary.textContent = tr('入力や処理の完了後に一括編集できます。', 'Batch editing is available after the current edit or operation.');
+    return;
+  }
+  const { targets, skipped, part } = J.batchCueTargets(J.ui.project,J.ui.plan,scope.value,batchSelection,anchor,action.value);
+  run.disabled = !targets.length;
+  const total = targets.length, excluded = skipped.locked + skipped.unavailable + skipped.unchanged;
+  const counts = tr(`${total}件が対象 · ${excluded}件は対象外（ロック・変更不要・対象外の字幕）`,
+    `${total} eligible · ${excluded} excluded (locked, unchanged or unsupported)`);
+  summary.textContent = scope.value !== 'part' ? counts : part == null
+    ? tr('再生位置を対象パートの字幕内に合わせてください。', 'Move the playhead into a subtitle in the target part.')
+    : tr(`パート ${part + 1} · `,`Part ${part + 1} · `) + counts;
+};
+
+function mountCueBatch(root) {
+  const panel = el('details', null, 'cue-batch');
+  panel.id = 'cueBatch';
+  panel.append(el('summary',tr('字幕一括編集','Batch subtitle editing')));
+  const controls = el('div',null,'cue-toolbar');
+  const select = (id, label, options) => {
+    const field = el('select'); field.id = id; field.setAttribute('aria-label',label);
+    for (const [value, ja, en] of options) {
+      const item = el('option',tr(ja,en)); item.value = value; field.append(item);
+    }
+    controls.append(field);
+    return field;
+  };
+  const scope = select('cueBatchScope',tr('一括編集の対象','Batch edit scope'),[
+    ['selected','選択した字幕','Selected subtitles'], ['part','現在のパート（再生位置）','Current part (playhead)'],
+  ]);
+  const action = select('cueBatchAction',tr('一括編集の操作','Batch edit action'),[
+    ['cuts','カット数を変更','Change cut count'], ['reroll','再抽選（微調整）','Reroll (fine-tune)'],
+    ['lock','ロック','Lock'], ['unlock','ロック解除','Unlock'],
+  ]);
+  const count = select('cueBatchCuts',tr('カット数','Cut count'),
+    Array.from({length:12}, (_, index) => [String(index+1),String(index+1),String(index+1)]));
+  const summary = el('p',null,'note'); summary.id = 'cueBatchTargets'; summary.setAttribute('role','status');
+  const result = el('p',null,'note'); result.id = 'cueBatchResult'; result.setAttribute('role','status');
+  const refresh = () => { batchState = null; J.refreshBatchCueScope(J.uiApi.cueSelectionSnapshot()); };
+  const run = button('cueBatchApply',tr('一括で適用','Apply batch edit'),() => {
+    try {
+      const { changed, unsupported, skipped } = J.uiApi.applyBatchCueEdit({
+        scope:scope.value, action:action.value, count:Number(count.value), selected:batchSelection,
+      });
+      const excluded = unsupported + skipped.unavailable + skipped.locked + skipped.unchanged;
+      result.textContent = changed
+        ? tr(`${changed}件を変更、${excluded}件は変更なし。Undoで一括操作を取り消せます。`,
+          `Changed ${changed}, left ${excluded} unchanged. Undo restores the batch.`)
+        : tr('変更なし。対象・ロック状態・指定カット数を確認してください。','No changes. Check the selection, locks and cut count.');
+    } catch (error) { result.textContent = error.message; }
+    refresh();
+  });
+  controls.append(run,button('cueBatchClear',tr('字幕選択をクリア','Clear checked subtitles'),() => {
+    clearBatchSelection();
+    root.querySelectorAll('.cue-batch-check').forEach(box => { box.checked = false; });
+    refresh();
+  }));
+  for (const field of [scope,action]) field.addEventListener('change',refresh);
+  panel.append(el('p',tr('通常字幕が対象です。チェック欄は本文の編集対象とは別です。',
+    'Applies to regular subtitles. Checkboxes are separate from the text editing selection.'),'note'),controls,summary,result);
+  root.append(panel);
+  batchControls = { panel, scope, action, count, run, summary };
+  refresh();
+}
+
 function cueTable() {
   const root = $('layerCues'), cues = J.ui.project.subtitleCues;
   cueRowUpdates = [];
   root.replaceChildren(); root.hidden = !Array.isArray(cues);
-  if (!cues) return;
+  if (!cues) { batchControls = null; return; }
   const title = el('summary', tr('SRTの本文・開始・終了を編集', 'Edit SRT text, start and end'));
   root.append(title);
   const addCue = afterIndex => {
@@ -67357,6 +67568,11 @@ function cueTable() {
   root.append(toolbar, el('p', tr('テキストを空欄にすると描画しません。追加では3秒の字幕を追加し、他の字幕の時刻は動かしません。重なる場合は時刻を調整してください。',
     'Empty text draws nothing. Adding inserts a 3-second cue without moving other cues. Adjust times if they overlap.'), 'note'));
   const idCounts = new Map();
+  syncBatchSelection(J.uiApi.cueSelectionSnapshot());
+  const liveIds = new Set(cues.map(cue => cue.id));
+  for (const id of batchSelection) if (!liveIds.has(id)) batchSelection.delete(id);
+  if (batchControls) root.append(batchControls.panel);
+  else mountCueBatch(root);
   for (const cue of cues) idCounts.set(cue.id, (idCounts.get(cue.id) || 0) + 1);
   cues.forEach((initialCue, i) => {
     let cue = initialCue;
@@ -67368,7 +67584,8 @@ function cueTable() {
       if (duplicate || !Array.isArray(all)) return -1;
       return all.indexOf(cue);
     };
-    row.addEventListener('focusin', () => {
+    row.addEventListener('focusin', event => {
+      if (event.target.classList.contains('cue-batch-check')) return;
       const view = J.uiApi.cueSelectionSnapshot();
       if (view && currentIndex() >= 0) J.uiApi.selectEditCue(view.sessionToken, view.planRevision, cue.id);
       J.refreshWorkspaceCues?.();
@@ -67434,6 +67651,17 @@ function cueTable() {
     });
     if (draft) { feedback.textContent = draft.error; for (const input of [start, end]) input.setAttribute('aria-invalid', String(!!draft.error)); }
     const actions = el('div', null, 'cue-actions');
+    const checkbox = el('input',null,'cue-batch-check'); checkbox.type = 'checkbox';
+    checkbox.checked = batchSelection.has(cue.id); checkbox.disabled = duplicate || !!cue.filler;
+    checkbox.setAttribute('aria-label',tr(`字幕 ${i + 1} を一括編集に選択`,`Select subtitle ${i + 1} for batch editing`));
+    const checkLabel = el('label',tr('一括選択','Batch select'),'cue-batch-check-label');
+    checkLabel.prepend(checkbox);
+    checkbox.addEventListener('change',() => {
+      if (currentIndex() < 0) { checkbox.checked = false; return; }
+      if (checkbox.checked) batchSelection.add(cue.id); else batchSelection.delete(cue.id);
+      batchState = null;
+      J.refreshBatchCueScope(J.uiApi.cueSelectionSnapshot());
+    });
     const insert = button('cue-add-' + i, tr('この後に追加', 'Add after'), () => {
       const index = currentIndex(); if (index >= 0) addCue(index);
     });
@@ -67448,7 +67676,7 @@ function cueTable() {
     }
     insert.setAttribute('aria-label', tr('字幕' + (i + 1) + 'の後に追加', 'Add after cue ' + (i + 1)));
     remove.setAttribute('aria-label', tr('字幕' + (i + 1) + 'を削除', 'Delete cue ' + (i + 1)));
-    actions.append(insert, remove);
+    actions.append(checkLabel, insert, remove);
     row.append(label, start, el('span', '→'), end, text, feedback, actions); root.append(row);
   });
 }
@@ -67587,6 +67815,7 @@ function boot() {
     const bytes = await file.arrayBuffer();
     if (!current()) return;
     const cues = J.parseSRT(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    clearBatchSelection();
     cueDrafts.clear(); syncCueErrors();
     J.uiApi.pushEdit(); Object.assign(J.ui.project, { subtitleCues: cues, lyrics: cues.map(c => c.text).join('\n\n'), overrides: {}, localLooks: null, exportRange: null });
     J.ui.project.simpleExport.duration = null;
@@ -70617,6 +70846,7 @@ function bootWorkspace() {
   let lastSelected = null, lastPlan = null;
   J.refreshWorkspaceCues = () => {
     const view = J.uiApi.cueSelectionSnapshot();
+    J.refreshBatchCueScope?.(view);
     editAtPlayhead.disabled = !view?.playbackCueId;
     const editId = view?.editCueId;
     if (lastSelected !== editId || lastPlan !== view?.planRevision) {

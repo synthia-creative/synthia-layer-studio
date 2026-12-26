@@ -78,7 +78,7 @@ J.localLookFor = (p, ln, ov, index, start, end) => {
 const plan = J.plan;
 J.plan = (p, audio) => plan({ ...p, _localLookContext: J.localLookContext(p, audio), _savedLocalLookContext: savedLookContext(p.localLooks?.context) }, audio);
 J.captureLocalLooks = (p, current, audio) => {
-  const lines = {};
+  const lines = Object.create(null);
   current.lines.forEach(ln => {
     const i = ln.index, cuts = J.lineSnapshot(current, i), id = p.subtitleCues?.[i]?.id ?? ('line-' + i);
     if (cuts) lines[id] = { key: cueKey(ln.text, ln.start, ln.end, ln.part, p.overrides?.[i] || {}), cuts };
@@ -221,6 +221,108 @@ const baseOverride = ov => {
   delete base.randomDraw;
   return base;
 };
+const rerollOverride = (ov, mode) => ({
+  ...clone(mode === 'fine' ? baseOverride(ov) : ov),
+  seed: (ov.seed | 0) + (['color','font'].includes(mode) ? 0 : 1),
+  drawSerial: (ov.drawSerial | 0) + 1,
+  reroll: true,
+});
+
+J.batchCueTargets = (project, plan, scope, selected, playbackIndex, action) => {
+  const cues = project.subtitleCues || [];
+  const counts = new Map();
+  for (const cue of cues) counts.set(cue.id, (counts.get(cue.id) || 0) + 1);
+  const anchor = plan.lines.find(line => line.index === playbackIndex);
+  const part = scope === 'part' ? anchor?.part : null;
+  const targets = [], skipped = { unavailable: 0, locked: 0, unchanged: 0 };
+  for (const line of plan.lines) {
+    const cue = cues[line.index];
+    if (!cue || !(scope === 'part' ? part != null && line.part === part : scope === 'selected' && selected.has(cue.id))) continue;
+    const locked = !!project.overrides?.[line.index]?.lock;
+    if (counts.get(cue.id) !== 1 || !line.text.trim() || line.interlude || cue.filler) skipped.unavailable++;
+    else if (locked && ['cuts','reroll'].includes(action)) skipped.locked++;
+    else if (action === 'lock' && locked || action === 'unlock' && !locked) skipped.unchanged++;
+    else targets.push({ id: cue.id, line });
+  }
+  return { targets, skipped, part };
+};
+
+J.prepareBatchCueEdit = (project, plan, audio, { scope, selected, playbackIndex, action, count }) => {
+  const tr = J.layerText;
+  if (!['cuts','reroll','lock','unlock'].includes(action) ||
+      (action === 'cuts' && !(Number.isInteger(count) && count >= 1 && count <= 12)))
+    throw new Error(tr('一括編集の設定を確認してください。', 'Check the batch edit settings.'));
+  const { targets, skipped } = J.batchCueTargets(project, plan, scope, selected, playbackIndex, action);
+  const next = { ...project, overrides: { ...project.overrides } };
+  if (!targets.length) return { next, changed: 0, skipped, unsupported: 0 };
+  J.captureLocalLooks(next, plan, audio);
+  let changed = 0, unsupported = 0;
+  const redraw = [], originalLooks = new Map(), existingCuts = new Map();
+  for (const cut of plan.cuts) {
+    if (cut.utext == null) continue;
+    const row = existingCuts.get(cut.line);
+    if (row) row.count++;
+    else existingCuts.set(cut.line, { count: 1, scheme: cut.scheme });
+  }
+  for (const { id, line } of targets) {
+    const index = line.index, old = project.overrides?.[index] || {};
+    const entry = next.localLooks.lines[id];
+    if (!entry?.cuts?.length) { unsupported++; continue; }
+    const after = { ...old };
+    if (action === 'lock') Object.assign(after, { lock: true, lockedSeed: line.seed, lockedCuts: entry.cuts });
+    if (action === 'unlock') {
+      delete after.lock; delete after.lockedSeed; delete after.lockedCuts;
+    }
+    if (action === 'cuts') {
+      if (old.cuts === count && existingCuts.get(index)?.count === count) { skipped.unchanged++; continue; }
+      Object.assign(after, baseOverride(old), { cuts: count });
+      delete after.randomDraw; delete after.single;
+    }
+    if (action === 'reroll') {
+      Object.assign(after, rerollOverride(old, 'fine'));
+      delete after.randomDraw;
+      if (after.cueLook) after.cueLook.unifyMode = 'local';
+    }
+    if (action === 'cuts' || action === 'reroll') {
+      redraw.push({ id, line });
+      originalLooks.set(id, entry);
+      delete next.localLooks.lines[id];
+    } else {
+      entry.key = cueKey(line.text, line.start, line.end, line.part, after);
+      changed++;
+    }
+    next.overrides[index] = after;
+  }
+  if (redraw.length) {
+    const draft = { ...next };
+    if (action === 'reroll') {
+      const entries = J.readBlacklist?.() || [];
+      if (entries.length || project.techniqueExclusions?.length)
+        draft._phaseCueBlacklist = { ids:new Set(redraw.map(row => row.id)), entries };
+      draft._rerollSchemes = Object.fromEntries(redraw.map(({ id, line }) => [id, existingCuts.get(line.index)?.scheme]));
+      draft._unifyPalettes = plan.layerGroups
+        ? Object.fromEntries(plan.layerGroups.map(group => [group.kind, group.plan.unifyPalettes]))
+        : { normal:plan.unifyPalettes, filler:plan.unifyPalettes };
+    }
+    const fresh = J.plan(draft, audio);
+    for (const { id, line } of redraw) {
+      const index = line.index, cuts = J.lineSnapshot(fresh, index);
+      if (!cuts?.length || action === 'cuts' && cuts.length !== count) {
+        if (Object.hasOwn(project.overrides || {}, index)) next.overrides[index] = project.overrides[index];
+        else delete next.overrides[index];
+        next.localLooks.lines[id] = originalLooks.get(id);
+        unsupported++;
+        continue;
+      }
+      const ov = next.overrides[index];
+      next.localLooks.lines[id] = { key: cueKey(line.text, line.start, line.end, line.part, ov), cuts };
+      changed++;
+    }
+  }
+  // 字幕データと素材への参照を維持し、確定した演出だけを呼び出し元に渡す。
+  return { next, changed, skipped, unsupported };
+};
+
 // Preparation is transactional; callers record Undo before applying the result.
 J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   const ln = current.lines.find(l => l.index === index), ov = p.overrides?.[index] || {};
@@ -230,7 +332,7 @@ J.prepareCueReroll = (p, current, index, audio, mode = 'fine') => {
   const next = clone(p);
   J.captureLocalLooks(next, current, audio);
   next.overrides ||= {};
-  const target = next.overrides[index] = { ...clone(mode === 'fine' ? baseOverride(ov) : ov), seed: (ov.seed | 0) + (['color','font'].includes(mode) ? 0 : 1), drawSerial: (ov.drawSerial | 0) + 1, reroll: true };
+  const target = next.overrides[index] = rerollOverride(ov, mode);
   const drawEntries = J.readBlacklist?.();
   const withFilter = draft => drawEntries && (drawEntries.length || draft.techniqueExclusions?.length)
     ? {...draft, _phaseCueBlacklist:{id:p.subtitleCues?.[index]?.id,index,entries:drawEntries}}

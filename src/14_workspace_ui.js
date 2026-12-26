@@ -228,6 +228,7 @@ function bootWorkspace() {
   let lastSelected = null, lastPlan = null;
   J.refreshWorkspaceCues = () => {
     const view = J.uiApi.cueSelectionSnapshot();
+    J.refreshBatchCueScope?.(view);
     editAtPlayhead.disabled = !view?.playbackCueId;
     const editId = view?.editCueId;
     if (lastSelected !== editId || lastPlan !== view?.planRevision) {

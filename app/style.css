@@ -444,6 +444,10 @@ button.small.primary { padding: 4px 12px; }
 .layer-panel > details > summary, .layer-panel .file { font-size:12px; }
 .cue-toolbar { display:flex; gap:4px; flex-wrap:wrap; margin-top:10px; }
 .cue-toolbar button { font-size:11px; padding:5px 6px; }
+.cue-batch { margin:10px 0; }
+.cue-batch .cue-toolbar select { max-width:100%; }
+.layer-cue .cue-batch-check { width:auto; margin:0; }
+.cue-batch-check-label { display:inline-flex; align-items:center; gap:5px; min-height:32px; cursor:pointer; }
 .layer-controls { display:flex; gap:8px; flex-wrap:wrap; }
 .layer-media { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
 .layer-media .muted { flex:1; min-width:55px; overflow-wrap:anywhere; font-size:11px; }

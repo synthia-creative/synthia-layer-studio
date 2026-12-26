@@ -2542,6 +2542,20 @@ J.uiApi = { balladReroll, balladRemember: remember, toast,
   audioLike, cueRerollTarget, resetAll,
   cueSelectionSnapshot: () => editorUnavailable() ? null : cueConnection.snapshot(),
   selectEditCue: (...args) => !editorUnavailable() && cueConnection.selectCue(...args),
+  applyBatchCueEdit(options) {
+    if (editorUnavailable() || S.exporting || S.tap || J.layerSession?.busy || J.workspaceCueDraftState?.())
+      throw new Error(J.layerText('字幕の入力や実行中の操作を確定してから一括編集してください。', 'Finish the subtitle edit or current operation before batch editing.'));
+    if (needsReplan) replan();
+    const playbackIndex = cueConnection.snapshot()?.playbackLineIndex;
+    const result = J.prepareBatchCueEdit(S.project, S.plan, audioLike(), { ...options, playbackIndex });
+    if (!result.changed) return result;
+    pause();
+    remember();
+    S.project.overrides = result.next.overrides;
+    S.project.localLooks = result.next.localLooks;
+    replan(); commit(); flushSave();
+    return result;
+  },
   captureAsyncProject, canApplyAsyncProject,
   async restoreProject(project) {
     if (S.exporting) return;

@@ -105,6 +105,7 @@ function syncCueErrors() {
   for (const id of ['layerShiftBack', 'layerShiftForward']) if ($(id)) $(id).disabled = session.busy || !J.ui.project.subtitleCues?.length;
   J.syncFillerUI?.();
   syncSimpleExportUI();
+  J.refreshBatchCueScope?.(J.uiApi.cueSelectionSnapshot());
 }
 function changed() { const a = J.uiApi; a.pause(); a.syncUI(); a.replan(); a.flushSave(); }
 async function loadMedia(key, file, videoOnly) {
@@ -361,11 +362,101 @@ function simpleExportControls(panel) {
   panel.append(el('p', tr('画像・動画背景＋スペアナ＋字幕を1本のMP4にします。背景動画は0秒から再生し、終了後は最終フレームを保持。背景の音声は使わず、読み込んだ音源だけを使用します。',
     'Exports an image/video background, spectrum and subtitles as one MP4. Background video starts at zero and holds its final frame. Only separately loaded audio is used, not the background soundtrack.'), 'note'));
 }
+const batchSelection = new Set();
+let batchSession, batchControls, batchState;
+function clearBatchSelection() {
+  batchSelection.clear();
+  batchState = null;
+}
+function syncBatchSelection(view) {
+  if (view && batchSession !== view.sessionToken) {
+    batchSession = view.sessionToken;
+    clearBatchSelection();
+    $('layerCues')?.querySelectorAll('.cue-batch-check:checked').forEach(box => { box.checked = false; });
+  }
+}
+J.refreshBatchCueScope = view => {
+  syncBatchSelection(view);
+  if (!batchControls) return;
+  const { scope, action, count, run, summary } = batchControls;
+  const anchor = scope.value === 'part' ? view?.playbackLineIndex : null;
+  const available = !!view && !J.ui.exporting && !J.ui.tap && !session.busy && !J.workspaceCueDraftState();
+  const unchanged = batchState && batchState.plan === J.ui.plan && batchState.anchor === anchor &&
+    batchState.scope === scope.value && batchState.action === action.value && batchState.available === available;
+  if (unchanged) return;
+  batchState = { plan:J.ui.plan, anchor, scope:scope.value, action:action.value, available };
+  count.hidden = action.value !== 'cuts';
+  if (!available) {
+    run.disabled = true;
+    summary.textContent = tr('入力や処理の完了後に一括編集できます。', 'Batch editing is available after the current edit or operation.');
+    return;
+  }
+  const { targets, skipped, part } = J.batchCueTargets(J.ui.project,J.ui.plan,scope.value,batchSelection,anchor,action.value);
+  run.disabled = !targets.length;
+  const total = targets.length, excluded = skipped.locked + skipped.unavailable + skipped.unchanged;
+  const counts = tr(`${total}件が対象 · ${excluded}件は対象外（ロック・変更不要・対象外の字幕）`,
+    `${total} eligible · ${excluded} excluded (locked, unchanged or unsupported)`);
+  summary.textContent = scope.value !== 'part' ? counts : part == null
+    ? tr('再生位置を対象パートの字幕内に合わせてください。', 'Move the playhead into a subtitle in the target part.')
+    : tr(`パート ${part + 1} · `,`Part ${part + 1} · `) + counts;
+};
+
+function mountCueBatch(root) {
+  const panel = el('details', null, 'cue-batch');
+  panel.id = 'cueBatch';
+  panel.append(el('summary',tr('字幕一括編集','Batch subtitle editing')));
+  const controls = el('div',null,'cue-toolbar');
+  const select = (id, label, options) => {
+    const field = el('select'); field.id = id; field.setAttribute('aria-label',label);
+    for (const [value, ja, en] of options) {
+      const item = el('option',tr(ja,en)); item.value = value; field.append(item);
+    }
+    controls.append(field);
+    return field;
+  };
+  const scope = select('cueBatchScope',tr('一括編集の対象','Batch edit scope'),[
+    ['selected','選択した字幕','Selected subtitles'], ['part','現在のパート（再生位置）','Current part (playhead)'],
+  ]);
+  const action = select('cueBatchAction',tr('一括編集の操作','Batch edit action'),[
+    ['cuts','カット数を変更','Change cut count'], ['reroll','再抽選（微調整）','Reroll (fine-tune)'],
+    ['lock','ロック','Lock'], ['unlock','ロック解除','Unlock'],
+  ]);
+  const count = select('cueBatchCuts',tr('カット数','Cut count'),
+    Array.from({length:12}, (_, index) => [String(index+1),String(index+1),String(index+1)]));
+  const summary = el('p',null,'note'); summary.id = 'cueBatchTargets'; summary.setAttribute('role','status');
+  const result = el('p',null,'note'); result.id = 'cueBatchResult'; result.setAttribute('role','status');
+  const refresh = () => { batchState = null; J.refreshBatchCueScope(J.uiApi.cueSelectionSnapshot()); };
+  const run = button('cueBatchApply',tr('一括で適用','Apply batch edit'),() => {
+    try {
+      const { changed, unsupported, skipped } = J.uiApi.applyBatchCueEdit({
+        scope:scope.value, action:action.value, count:Number(count.value), selected:batchSelection,
+      });
+      const excluded = unsupported + skipped.unavailable + skipped.locked + skipped.unchanged;
+      result.textContent = changed
+        ? tr(`${changed}件を変更、${excluded}件は変更なし。Undoで一括操作を取り消せます。`,
+          `Changed ${changed}, left ${excluded} unchanged. Undo restores the batch.`)
+        : tr('変更なし。対象・ロック状態・指定カット数を確認してください。','No changes. Check the selection, locks and cut count.');
+    } catch (error) { result.textContent = error.message; }
+    refresh();
+  });
+  controls.append(run,button('cueBatchClear',tr('字幕選択をクリア','Clear checked subtitles'),() => {
+    clearBatchSelection();
+    root.querySelectorAll('.cue-batch-check').forEach(box => { box.checked = false; });
+    refresh();
+  }));
+  for (const field of [scope,action]) field.addEventListener('change',refresh);
+  panel.append(el('p',tr('通常字幕が対象です。チェック欄は本文の編集対象とは別です。',
+    'Applies to regular subtitles. Checkboxes are separate from the text editing selection.'),'note'),controls,summary,result);
+  root.append(panel);
+  batchControls = { panel, scope, action, count, run, summary };
+  refresh();
+}
+
 function cueTable() {
   const root = $('layerCues'), cues = J.ui.project.subtitleCues;
   cueRowUpdates = [];
   root.replaceChildren(); root.hidden = !Array.isArray(cues);
-  if (!cues) return;
+  if (!cues) { batchControls = null; return; }
   const title = el('summary', tr('SRTの本文・開始・終了を編集', 'Edit SRT text, start and end'));
   root.append(title);
   const addCue = afterIndex => {
@@ -398,6 +489,11 @@ function cueTable() {
   root.append(toolbar, el('p', tr('テキストを空欄にすると描画しません。追加では3秒の字幕を追加し、他の字幕の時刻は動かしません。重なる場合は時刻を調整してください。',
     'Empty text draws nothing. Adding inserts a 3-second cue without moving other cues. Adjust times if they overlap.'), 'note'));
   const idCounts = new Map();
+  syncBatchSelection(J.uiApi.cueSelectionSnapshot());
+  const liveIds = new Set(cues.map(cue => cue.id));
+  for (const id of batchSelection) if (!liveIds.has(id)) batchSelection.delete(id);
+  if (batchControls) root.append(batchControls.panel);
+  else mountCueBatch(root);
   for (const cue of cues) idCounts.set(cue.id, (idCounts.get(cue.id) || 0) + 1);
   cues.forEach((initialCue, i) => {
     let cue = initialCue;
@@ -409,7 +505,8 @@ function cueTable() {
       if (duplicate || !Array.isArray(all)) return -1;
       return all.indexOf(cue);
     };
-    row.addEventListener('focusin', () => {
+    row.addEventListener('focusin', event => {
+      if (event.target.classList.contains('cue-batch-check')) return;
       const view = J.uiApi.cueSelectionSnapshot();
       if (view && currentIndex() >= 0) J.uiApi.selectEditCue(view.sessionToken, view.planRevision, cue.id);
       J.refreshWorkspaceCues?.();
@@ -475,6 +572,17 @@ function cueTable() {
     });
     if (draft) { feedback.textContent = draft.error; for (const input of [start, end]) input.setAttribute('aria-invalid', String(!!draft.error)); }
     const actions = el('div', null, 'cue-actions');
+    const checkbox = el('input',null,'cue-batch-check'); checkbox.type = 'checkbox';
+    checkbox.checked = batchSelection.has(cue.id); checkbox.disabled = duplicate || !!cue.filler;
+    checkbox.setAttribute('aria-label',tr(`字幕 ${i + 1} を一括編集に選択`,`Select subtitle ${i + 1} for batch editing`));
+    const checkLabel = el('label',tr('一括選択','Batch select'),'cue-batch-check-label');
+    checkLabel.prepend(checkbox);
+    checkbox.addEventListener('change',() => {
+      if (currentIndex() < 0) { checkbox.checked = false; return; }
+      if (checkbox.checked) batchSelection.add(cue.id); else batchSelection.delete(cue.id);
+      batchState = null;
+      J.refreshBatchCueScope(J.uiApi.cueSelectionSnapshot());
+    });
     const insert = button('cue-add-' + i, tr('この後に追加', 'Add after'), () => {
       const index = currentIndex(); if (index >= 0) addCue(index);
     });
@@ -489,7 +597,7 @@ function cueTable() {
     }
     insert.setAttribute('aria-label', tr('字幕' + (i + 1) + 'の後に追加', 'Add after cue ' + (i + 1)));
     remove.setAttribute('aria-label', tr('字幕' + (i + 1) + 'を削除', 'Delete cue ' + (i + 1)));
-    actions.append(insert, remove);
+    actions.append(checkLabel, insert, remove);
     row.append(label, start, el('span', '→'), end, text, feedback, actions); root.append(row);
   });
 }
@@ -628,6 +736,7 @@ function boot() {
     const bytes = await file.arrayBuffer();
     if (!current()) return;
     const cues = J.parseSRT(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    clearBatchSelection();
     cueDrafts.clear(); syncCueErrors();
     J.uiApi.pushEdit(); Object.assign(J.ui.project, { subtitleCues: cues, lyrics: cues.map(c => c.text).join('\n\n'), overrides: {}, localLooks: null, exportRange: null });
     J.ui.project.simpleExport.duration = null;

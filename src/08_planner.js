@@ -304,7 +304,7 @@ J.plan = (project, audio) => {
     const ov = (project.overrides || {})[li] || {};
     const rule = ov.cueLook;
     const draw = project._phaseCueBlacklist;
-    const drawTarget = draw && (draw.id == null ? draw.index === li : draw.id === ln.cueId);
+    const drawTarget = draw && (draw.ids ? draw.ids.has(ln.cueId) : draw.id == null ? draw.index === li : draw.id === ln.cueId);
     const local = rule && J.cueLookProject ? J.cueLookProject(project, rule) : drawTarget ? {...project} : null;
     if (drawTarget) local.techniqueExclusions = draw.entries;
     const st = local ? J.resolveStyle(local) : globalLook.st;
